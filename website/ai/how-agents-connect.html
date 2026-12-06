@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How agents connect to AppDev Atlas — AppDev Atlas</title>
+<meta name="description" content="Connect via the free hosted Streamable HTTP endpoint, the MCP Registry/MCPB bundle, or a local stdio server.">
+<link rel="canonical" href="https://wwdcmcp.smatdesigns.com/ai/how-agents-connect">
+<meta property="og:type" content="article">
+<meta property="og:title" content="How agents connect to AppDev Atlas — AppDev Atlas">
+<meta property="og:description" content="Connect via the free hosted Streamable HTTP endpoint, the MCP Registry/MCPB bundle, or a local stdio server.">
+<meta property="og:url" content="https://wwdcmcp.smatdesigns.com/ai/how-agents-connect">
+</head>
+<body>
+<main>
+<h1>How agents connect to AppDev Atlas</h1>
+<p>Hosted: add <code>https://wwdc-mcp.smatdesigns.com/mcp</code> as a remote Streamable HTTP MCP server. No local install, account, or index is required for public read-only research.</p><p>Registry/MCPB: install the published bundle under the MCP Registry name <code>io.github.jabbertones-cloud/wwdc</code>.</p><p>Local stdio: clone https://github.com/jabbertones-cloud/wwdc-mcp-server, run <code>npm ci</code> and <code>npm run build</code>, ingest with <code>npm run ingest:all</code>, then point the client at <code>node /absolute/path/to/wwdc-mcp-server/dist/index.js</code>. Local mode requires Node.js 22.14 or newer.</p>
+<p><a href="https://wwdcmcp.smatdesigns.com/">AppDev Atlas home</a> · <a href="https://wwdcmcp.smatdesigns.com/llms.txt">llms.txt</a> · <a href="https://github.com/jabbertones-cloud/wwdc-mcp-server">GitHub</a></p>
+</main>
+</body>
+</html>

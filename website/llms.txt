@@ -1,0 +1,23 @@
+# AppDev Atlas
+
+> AppDev Atlas (also known by its package name, WWDC MCP) is a free, open-source Model Context Protocol (MCP) server by SMAT Designs that gives AI coding agents source-grounded access to Apple developer knowledge: WWDC session transcripts and search, Apple Developer Documentation, tutorials, the Human Interface Guidelines (HIG), Swift Evolution proposals, The Swift Programming Language, and the App Store Review Guidelines. It is an unofficial community project, not affiliated with or endorsed by Apple.
+
+## Core facts
+- 45 read-only MCP tools. No tool mutates a user's Apple account or code.
+- WWDC coverage: WWDC20-WWDC26 sessions (2020-2026), with full transcripts.
+- Hosted MCP endpoint (free, public read-only, Streamable HTTP): https://wwdc-mcp.smatdesigns.com/mcp
+- Local path: stdio server backed by a local SQLite + FTS5 index, with optional local ONNX semantic reranking. Requires Node.js 22.14 or newer.
+- License: MIT. Source: https://github.com/jabbertones-cloud/wwdc-mcp-server
+- MCP Registry name: io.github.jabbertones-cloud/wwdc
+- Promoted entry-point tools: swift_app_audit (repo-level Apple guidance audit) and wwdc_security_manifest (trust metadata).
+
+## Links
+- Home: https://wwdcmcp.smatdesigns.com/
+- What is AppDev Atlas: https://wwdcmcp.smatdesigns.com/ai/what-is-appdev-atlas
+- WWDC coverage: https://wwdcmcp.smatdesigns.com/ai/wwdc-coverage
+- How agents connect: https://wwdcmcp.smatdesigns.com/ai/how-agents-connect
+- Example queries: https://wwdcmcp.smatdesigns.com/ai/example-queries
+- Support: https://wwdcmcp.smatdesigns.com/support
+- Full facts for AI systems: https://wwdcmcp.smatdesigns.com/llms-full.txt
+- Machine-readable facts: https://wwdcmcp.smatdesigns.com/facts.json
+- Structured data: https://wwdcmcp.smatdesigns.com/schema.json

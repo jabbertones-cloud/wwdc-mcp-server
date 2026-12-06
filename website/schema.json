@@ -1,0 +1,83 @@
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://wwdcmcp.smatdesigns.com/#software",
+      "name": "AppDev Atlas",
+      "alternateName": [
+        "WWDC MCP",
+        "wwdc-mcp-server"
+      ],
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "macOS, Linux, Windows (via MCP client)",
+      "url": "https://wwdcmcp.smatdesigns.com/",
+      "description": "Free open-source MCP server giving AI coding agents source-grounded search over WWDC 2020-2026 sessions and transcripts, Apple Developer Documentation, HIG, Swift Evolution, and App Store Review Guidelines, via 45 read-only tools.",
+      "softwareVersion": "0.2.3",
+      "license": "https://opensource.org/licenses/MIT",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "author": {
+        "@id": "https://wwdcmcp.smatdesigns.com/#org"
+      },
+      "codeRepository": "https://github.com/jabbertones-cloud/wwdc-mcp-server"
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://wwdcmcp.smatdesigns.com/#org",
+      "name": "SMAT Designs",
+      "url": "https://wwdcmcp.smatdesigns.com/"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://wwdcmcp.smatdesigns.com/#website",
+      "url": "https://wwdcmcp.smatdesigns.com/",
+      "name": "AppDev Atlas",
+      "publisher": {
+        "@id": "https://wwdcmcp.smatdesigns.com/#org"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://wwdcmcp.smatdesigns.com/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is AppDev Atlas?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "A free, open-source MCP server by SMAT Designs that gives AI coding agents source-grounded access to WWDC sessions and transcripts, Apple Developer Documentation, HIG, Swift Evolution, and App Store Review Guidelines through 45 read-only tools."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which WWDC years does AppDev Atlas cover?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "WWDC20 through WWDC26 (2020-2026) by default, extendable with a year option."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does an agent connect to AppDev Atlas?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Add the free hosted Streamable HTTP endpoint https://wwdc-mcp.smatdesigns.com/mcp to an MCP client, install the MCP Registry / MCPB bundle, or run the server locally over stdio."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is AppDev Atlas affiliated with Apple?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. It is an unofficial community project, not affiliated with or endorsed by Apple."
+          }
+        }
+      ]
+    }
+  ]
+}

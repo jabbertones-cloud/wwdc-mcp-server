@@ -65,6 +65,9 @@ export default {
       } catch {}
       if (!allowed) return new Response("Forbidden", { status: 403 });
     }
+    if (url.pathname === "/" || url.pathname === "") {
+      return Response.redirect("https://wwdcmcp.smatdesigns.com/", 301);
+    }
     if (url.pathname !== "/mcp" && url.pathname !== "/healthz") {
       return new Response("Not Found", { status: 404 });
     }

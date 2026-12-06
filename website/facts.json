@@ -1,0 +1,46 @@
+{
+  "product": "AppDev Atlas",
+  "alternate_names": [
+    "WWDC MCP",
+    "wwdc-mcp-server"
+  ],
+  "publisher": "SMAT Designs",
+  "tagline": "Current Apple knowledge for coding agents",
+  "homepage": "https://wwdcmcp.smatdesigns.com/",
+  "hosted_mcp_endpoint": "https://wwdc-mcp.smatdesigns.com/mcp",
+  "source_repository": "https://github.com/jabbertones-cloud/wwdc-mcp-server",
+  "mcp_registry_name": "io.github.jabbertones-cloud/wwdc",
+  "license": "MIT",
+  "price": "Free",
+  "affiliation": "Unofficial community project. Not affiliated with or endorsed by Apple.",
+  "facts": [
+    {
+      "claim": "45 read-only MCP tools",
+      "source": "Project README and live homepage, checked 2026-12-04"
+    },
+    {
+      "claim": "WWDC sessions WWDC20-WWDC26 (2020-2026) with full transcripts",
+      "source": "Project README and live homepage, checked 2026-12-04"
+    },
+    {
+      "claim": "Hosted corpus reported 1,426 indexed sessions, WWDC years 2020-2026",
+      "source": "Live public health endpoint https://wwdc-mcp.smatdesigns.com/healthz, checked 2026-12-04"
+    },
+    {
+      "claim": "Live hosted service version 0.2.3",
+      "source": "Live public health endpoint, checked 2026-12-04. Note: repo server.json in the local clone still says 0.2.1 - reconcile before citing a version elsewhere."
+    },
+    {
+      "claim": "Sources indexed: WWDC sessions, Apple Developer Documentation, tutorials/pathways, Human Interface Guidelines, Swift Evolution, The Swift Programming Language, App Store Review Guidelines",
+      "source": "Project README, checked 2026-12-04"
+    },
+    {
+      "claim": "Local mode: SQLite + FTS5, optional local ONNX semantic reranking; Node.js 22.14+ required",
+      "source": "Project README and live homepage, checked 2026-12-04"
+    },
+    {
+      "claim": "Promoted tools: swift_app_audit and wwdc_security_manifest",
+      "source": "Project README, checked 2026-12-04"
+    }
+  ]
+}
