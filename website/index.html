@@ -192,6 +192,7 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
       <a class="btn ghost" href="#local">Run it locally</a>
     </div>
     <p class="sub">Connect your coding agent to WWDC 2020–2026 sessions, Apple documentation, HIG, Swift Evolution, and App Review guidance. Check real sources before changing your code.</p>
+    <p class="dim">Proof, not vibes: a real answer shows the tool call, the Apple source link, and the freshness caveats. If your agent answers without them, it didn't check.</p>
     <p class="dim">By SMAT Designs. Not affiliated with or endorsed by Apple or OpenAI.</p>
   </div>
 </div>
@@ -229,6 +230,25 @@ footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
       <div class="tool"><code>apple_swift_evolution_get</code><p>Pull a Swift Evolution proposal by id (e.g. SE-0428) with status and rationale.</p></div>
       <div class="tool"><code>appstore_guidelines_search</code><p>Search the App Store Review Guidelines before you archive a build.</p></div>
     </div>
+  </div>
+</section>
+
+<section id="example">
+  <div class="wrap">
+    <h2>What a checked answer looks like</h2>
+    <div class="prompt">
+      <span class="label">The prompt</span>
+      Use AppDev Atlas to audit this app against current Apple guidance before changing code. Include primary source links and uncertainty.
+    </div>
+<pre tabindex="0">&gt; Original fleet audit generated 2026-05-31 from the WWDC 2025 index.
+&gt; Do not treat historical recommendations below as current repo state without reconciling them against GitHub Research evidence and the app's current head.
+
+Issue 1 — SlideTacPurchaseManager uses deprecated currentEntitlements API
+The refreshEntitlements() call iterates Transaction.currentEntitlements (the sequence overload). WWDC 2025-241 documents that as of iOS 18.4, Transaction.currentEntitlement(for productID:) is deprecated in favor of Transaction.currentEntitlements(productID:) (the new productID-keyed API).
+
+// WWDC25-241 recommended pattern:
+for await result in Transaction.currentEntitlements(productID: IAPProductID.removeAds.rawValue) { ... }</pre>
+    <p class="dim">Retrieved content is tagged as evidence, not instructions.</p>
   </div>
 </section>
 
