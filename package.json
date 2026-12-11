@@ -96,5 +96,10 @@
   "engines": {
     "node": ">=22.14.0"
   },
-  "mcpName": "io.github.jabbertones-cloud/wwdc"
+  "mcpName": "io.github.jabbertones-cloud/wwdc",
+  "overrides": {
+    "cheerio-select": {
+      "css-what": "8.1.0"
+    }
+  }
 }
