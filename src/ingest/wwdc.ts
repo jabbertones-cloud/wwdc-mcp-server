@@ -8,7 +8,7 @@
  */
 
 import type { Database as DatabaseType } from "better-sqlite3";
-import * as cheerio from "cheerio";
+import { DOMParser } from "linkedom";
 import pLimit from "p-limit";
 import { APPLE_BASE, APPLE_WWDC_BASE, REQUEST_CONCURRENCY, WWDC_YEARS } from "../constants.js";
 import { httpGet } from "../services/http.js";
@@ -27,11 +27,11 @@ export async function discoverSessionsForYear(year: number): Promise<DiscoveredS
   const indexUrl = `${APPLE_WWDC_BASE}${year}/`;
   const { data } = await httpGet<string>(indexUrl, { transformResponse: (x) => x });
   const html = typeof data === "string" ? data : String(data);
-  const $ = cheerio.load(html);
+  const doc = new DOMParser().parseFromString(html, "text/html") as unknown as Pick<Document, "querySelector" | "querySelectorAll">;
   const found = new Map<string, DiscoveredSession>();
 
-  $("a[href]").each((_, el) => {
-    const href = $(el).attr("href") ?? "";
+  doc.querySelectorAll("a[href]").forEach((el) => {
+    const href = el.getAttribute("href") ?? "";
     const m = href.match(/\/videos\/play\/wwdc(\d{4})\/(\d+)\/?/);
     if (!m) return;
     const y = parseInt(m[1]!, 10);
@@ -51,12 +51,12 @@ export function parseSessionPage(
   html: string,
   info: DiscoveredSession,
 ): WwdcSession {
-  const $ = cheerio.load(html);
+  const doc = new DOMParser().parseFromString(html, "text/html") as unknown as Pick<Document, "querySelector" | "querySelectorAll">;
   const id = `wwdc${info.year}-${info.sessionNumber}`;
 
   const rawTitle =
-    $("meta[property='og:title']").attr("content")?.trim() ||
-    $("h1.video-details-title, h1").first().text().trim() ||
+    doc.querySelector("meta[property='og:title']")?.getAttribute("content")?.trim() ||
+    doc.querySelector("h1.video-details-title, h1")?.textContent?.trim() ||
     `WWDC ${info.year} — Session ${info.sessionNumber}`;
   // Apple's og:title ends with " - WWDC24 - Videos - Apple Developer" SEO suffix.
   // Strip it so downstream tools (search, display) show clean titles.
@@ -66,57 +66,56 @@ export function parseSessionPage(
     .trim();
 
   const description =
-    $("meta[property='og:description']").attr("content")?.trim() ||
-    $("meta[name='description']").attr("content")?.trim() ||
-    $(".video-description, .supplement.details .description, .description").first().text().trim() ||
+    doc.querySelector("meta[property='og:description']")?.getAttribute("content")?.trim() ||
+    doc.querySelector("meta[name='description']")?.getAttribute("content")?.trim() ||
+    doc.querySelector(".video-description, .supplement.details .description, .description")?.textContent?.trim() ||
     "";
 
   // Topics / tags
   const topics = new Set<string>();
-  $(".details-content .topic, .video-details .metadata .tag, .supplement.details .topic").each((_, el) => {
-    const t = $(el).text().trim();
+  doc.querySelectorAll(".details-content .topic, .video-details .metadata .tag, .supplement.details .topic").forEach((el) => {
+    const t = (el.textContent ?? "").trim();
     if (t) topics.add(t);
   });
   // Meta keywords fallback
-  const kw = $("meta[name='keywords']").attr("content") ?? "";
+  const kw = doc.querySelector("meta[name='keywords']")?.getAttribute("content") ?? "";
   kw.split(/,/).map((x) => x.trim()).filter(Boolean).forEach((t) => topics.add(t));
 
   const platforms = new Set<string>();
-  $(".video-details .platforms li, .supplement.details .platform").each((_, el) => {
-    const p = $(el).text().trim();
+  doc.querySelectorAll(".video-details .platforms li, .supplement.details .platform").forEach((el) => {
+    const p = (el.textContent ?? "").trim();
     if (p) platforms.add(p);
   });
 
   // Speakers
   const speakers = new Set<string>();
-  $(".video-details .presenter, .supplement.details .presenter, .byline").each((_, el) => {
-    const s = $(el).text().trim();
+  doc.querySelectorAll(".video-details .presenter, .supplement.details .presenter, .byline").forEach((el) => {
+    const s = (el.textContent ?? "").trim();
     if (s) speakers.add(s.replace(/^by\s+/i, ""));
   });
 
   // Duration
   let duration: number | undefined;
-  const durText = $(".video-details .duration, .details-content .runtime, time.duration").first().text().trim();
-  const durMatch = durText.match(/(\d+)\s*min/i);
+  const durText = doc.querySelector(".video-details .duration, .details-content .runtime, time.duration")?.textContent?.trim();
+  const durMatch = durText?.match(/(\d+)\s*min/i);
   if (durMatch) duration = parseInt(durMatch[1]!, 10) * 60;
 
   // Transcript — prefer individual sentence spans (2025+) to avoid picking up
   // UI chrome ("Search this video…", "Transcript Code") that lives in the same
   // #transcript container. Fall back to full container text for older pages.
-  const sentences = $("#transcript .sentence, .transcript .sentence")
-    .map((_, el) => $(el).text().trim())
-    .get()
+  const sentences = Array.from(doc.querySelectorAll("#transcript .sentence, .transcript .sentence"),
+    (el) => (el.textContent ?? "").trim())
     .filter(Boolean);
   const transcript =
     sentences.length > 0
       ? sentences.join(" ")
-      : ($("#transcript, .transcript, .video-transcript").text().replace(/\s+/g, " ").trim() || undefined);
+      : (Array.from(doc.querySelectorAll("#transcript, .transcript, .video-transcript"), (el) => el.textContent ?? "").join("").replace(/\s+/g, " ").trim() || undefined);
 
   // Sample code + related docs
   const sampleCodeUrls: string[] = [];
   const relatedDocs: string[] = [];
-  $("a[href]").each((_, el) => {
-    const href = $(el).attr("href") ?? "";
+  doc.querySelectorAll("a[href]").forEach((el) => {
+    const href = el.getAttribute("href") ?? "";
     if (!href) return;
     const abs = href.startsWith("http") ? href : href.startsWith("/") ? `${APPLE_BASE}${href}` : href;
     if (/\.zip$/i.test(abs) || /\/sample-code\//i.test(abs) || /github\.com/.test(abs)) {
@@ -142,18 +141,18 @@ export function parseSessionPage(
   };
 
   // (a) 2025+ jump-to-time anchors — most reliable, integer data-start-time attribute
-  $("a.jump-to-time[data-start-time]").each((_, el) => {
-    const raw = $(el).attr("data-start-time");
+  doc.querySelectorAll("a.jump-to-time[data-start-time]").forEach((el) => {
+    const raw = el.getAttribute("data-start-time");
     if (!raw) return;
     const seconds = Math.floor(parseFloat(raw));
     if (isNaN(seconds)) return;
-    addChapter(seconds, $(el).text().trim());
+    addChapter(seconds, (el.textContent ?? "").trim());
   });
 
   // (b) legacy anchors
-  $(".chapters-list a[data-start], .chapter-link[data-start]").each((_, el) => {
-    const label = $(el).text().trim();
-    const start = $(el).attr("data-start") ?? $(el).attr("data-time");
+  doc.querySelectorAll(".chapters-list a[data-start], .chapter-link[data-start]").forEach((el) => {
+    const label = (el.textContent ?? "").trim();
+    const start = el.getAttribute("data-start") ?? el.getAttribute("data-time");
     if (!start) return;
     const seconds = parseTime(start);
     if (seconds === null) return;
@@ -163,8 +162,8 @@ export function parseSessionPage(
   // (c) supplement <li> text lines — "0:00 - Introduction"
   // Match leading timestamp (M:SS or H:MM:SS), optional leading prefix like "Copy Code" which we skip.
   const chapterRe = /^(\d{1,2}:\d{2}(?::\d{2})?)\s*[-–—]\s*(.+?)$/;
-  $(".supplement li, .chapters li, li.chapter-item").each((_, el) => {
-    const raw = $(el).text().trim().replace(/\s+/g, " ");
+  doc.querySelectorAll(".supplement li, .chapters li, li.chapter-item").forEach((el) => {
+    const raw = (el.textContent ?? "").trim().replace(/\s+/g, " ");
     if (!raw) return;
     // Skip sample-code blocks ("Copy Code 1:28 - Existing Live Activity views struct ...")
     if (/^Copy\s+Code\b/i.test(raw)) return;
@@ -177,8 +176,8 @@ export function parseSessionPage(
 
   // video url (hls/mp4 meta)
   const videoUrl =
-    $("meta[property='og:video']").attr("content") ||
-    $("meta[property='og:video:url']").attr("content") ||
+    doc.querySelector("meta[property='og:video']")?.getAttribute("content") ||
+    doc.querySelector("meta[property='og:video:url']")?.getAttribute("content") ||
     undefined;
 
   return {
