@@ -1,13 +1,13 @@
 /**
  * Apple Developer Forums ingest — developer.apple.com/forums RSS feeds.
  *
- * Fetches public RSS feeds, parses XML with cheerio, and stores posts
+ * Fetches public RSS feeds, parses XML with linkedom, and stores posts
  * in the apple_dev_forum_posts table.
  */
 
 import type { Database as DatabaseType } from "better-sqlite3";
 import axios from "axios";
-import * as cheerio from "cheerio";
+import { DOMParser } from "linkedom";
 import { recordIngest } from "../db/queries.js";
 
 const RSS_FEEDS = [
@@ -53,22 +53,21 @@ async function fetchFeed(feedUrl: string): Promise<ForumPost[]> {
       responseType: "text",
       headers: { Accept: "application/rss+xml, application/xml, text/xml, */*" },
     });
-    const $ = cheerio.load(resp.data, { xmlMode: true });
+    const doc = new DOMParser().parseFromString(resp.data, "text/xml") as unknown as Pick<Document, "querySelector" | "querySelectorAll">;
     const posts: ForumPost[] = [];
 
-    $("item").each((_, el) => {
-      const item = $(el);
-      const title = item.find("title").first().text().trim();
-      const link = item.find("link").first().text().trim() || (item.find("link").attr("href") ?? "");
-      const description = item.find("description").first().text().trim();
+    doc.querySelectorAll("item").forEach((item) => {
+      const title = (item.querySelector("title")?.textContent ?? "").trim();
+      const link = (item.querySelector("link")?.textContent ?? "").trim() || (item.querySelector("link")?.getAttribute("href") ?? "");
+      const description = (item.querySelector("description")?.textContent ?? "").trim();
       const author =
-        (item.find("author").first().text().trim() ||
-        item.find("dc\\:creator, creator").first().text().trim());
-      const pubDate = item.find("pubDate").first().text().trim();
+        ((item.querySelector("author")?.textContent ?? "").trim() ||
+        (item.querySelector("dc\\:creator, creator")?.textContent ?? "").trim());
+      const pubDate = (item.querySelector("pubDate")?.textContent ?? "").trim();
 
       const tags: string[] = [];
-      item.find("category").each((_, catEl) => {
-        const cat = $(catEl).text().trim();
+      item.querySelectorAll("category").forEach((catEl) => {
+        const cat = (catEl.textContent ?? "").trim();
         if (cat) tags.push(cat);
       });
 
