@@ -27,7 +27,7 @@ steps:
     commands:
       - npm ci
       - npm run build
-      - npm test
+      - npm run health:native
 
   refresh:
     image: node:22-bookworm

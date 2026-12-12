@@ -25,6 +25,8 @@ AppDev Atlas indexes **WWDC20–WWDC26 sessions**, Apple Developer Documentation
 2. Ask: *“Use AppDev Atlas to audit this app against current Apple guidance before changing code. Include primary source links and uncertainty.”*
 3. **Check the tool really ran** and inspect its cited Apple evidence. A prompt alone does not guarantee MCP invocation, and an audit's `seed_context_only` result is not approval to edit code.
 
+For a quick first result, ask the agent to find the WWDC session "Demystify SwiftUI performance" with `wwdc_search` (session sources only), then open the returned session and cite the relevant guidance. For a specific API or performance issue, narrow by source type and use `apple_doc_lookup` for the exact Apple documentation path. Check `wwdc_ingest_status` for corpus freshness. Broad search results marked `needs_follow_up` are starting points, not a completed diagnosis.
+
 **I am a power user**
 
 Use the focused tools directly for transcripts, API history, HIG, Swift Evolution, App Review, source freshness, and trust metadata. See [Agent Guide](docs/AGENT_GUIDE.md) for recommended tool chains and prompt recipes.
@@ -159,10 +161,17 @@ npm run ingest:appstore
 ### 3. Prove it works before wiring your client
 
 ```bash
-npm test
+npm run build
+npm run health:native
 ```
 
-That exercises parser/security checks, all 45 tools over stdio, search regressions, package metadata, and authenticated Streamable HTTP.
+For a fully ingested local database, also run:
+
+```bash
+npm run verify:corpus -- /path/to/wwdc.db --require-all
+```
+
+Use the actual path to your corpus. This verifies the database, its content identity and freshness; it is not a client connection test. Connect your client, call `wwdc_ingest_status` and `wwdc_security_manifest`, and run the first-result workflow above. The retired fixture suite is not a supported `npm test` command.
 
 ### 4. Add it to an MCP client
 
@@ -612,13 +621,11 @@ For vulnerability reporting and deployment cautions, see [SECURITY.md](SECURITY.
 
 ```bash
 npm run build
-npm test
+npm run health:native
 npm audit --audit-level=high
 ```
 
-`npm test` covers smoke tests, ingest parsing, security evaluation, stdio MCP E2E, search regression, package smoke, and Streamable HTTP MCP E2E.
-
-The protocol tests verify the 45-tool catalog and exercise the trust manifest over both supported transports.
+Verify a completed full corpus with `npm run verify:corpus -- /path/to/wwdc.db --require-all`. The existing `scripts/quality-holdout.mjs` exercises real MCP tools against an isolated corpus; it requires built baseline and candidate roots and `WWDC_HOLDOUT_DB`. The `scripts/verify-public-mcp.ts` checks the hosted service against the expected exact release and corpus identities. A local build or corpus check does not establish a live deployment or ChatGPT connection.
 
 ## Architecture
 
