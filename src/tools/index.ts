@@ -64,7 +64,7 @@ import {
 } from "../db/queries.js";
 import { httpGet, HttpError } from "../services/http.js";
 import { APPLE_DOCS_BASE } from "../constants.js";
-import { formatResponse, truncate, toolError, sanitizeEcho } from "../services/format.js";
+import { formatResponse, truncate, toolError, sanitizeEcho, toolSuccess } from "../services/format.js";
 import { semanticSearch, checkEmbeddings, checkEmbeddingsState, type EmbeddingsState } from "../services/embeddings.js";
 import { getLatestCorpusVersion } from "../db/corpus.js";
 import { DB_PATH, DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_CHARS, MAX_QUERY_TOKENS } from "../constants.js";
@@ -989,7 +989,7 @@ export function registerAllTools(
     {
       title: "Search WWDC + Apple docs",
       description:
-        "Full-text + semantic search across WWDC sessions, Apple documentation, tutorials, HIG, and Swift Evolution. Returns ranked hits with snippets. When the local embedding model is available, hybrid FTS + vector reranking is used; otherwise search falls back to FTS only.",
+        "Full-text + semantic search across WWDC sessions, Apple documentation, tutorials, HIG, and Swift Evolution. Returns ranked hits with snippets. When the local embedding model is available, hybrid FTS + vector reranking is used; otherwise search falls back to FTS only. Start here for a general topic or question across sources. Skip the narrower searches after using this unless you need them: wwdc_transcript_search (exact words spoken in a talk) or wwdc_sessions_for_api (one known API symbol). Skip apple_search_all for the same query -- it overlaps this search without its filters and judgment.",
       inputSchema: {
         query: queryArg,
         kinds: z.array(z.enum(["session", "doc", "tutorial", "hig", "evolution"])).default(["session", "doc", "tutorial", "hig", "evolution"]),
@@ -1147,7 +1147,7 @@ export function registerAllTools(
         content_safety: contentSafety,
         hybrid: embeddingsOn,
       };
-      return { content: [{ type: "text", text: formatResponse(format, md, data) }] };
+      return toolSuccess(formatResponse(format, md, data), data);
     },
   );
 
@@ -1163,7 +1163,7 @@ export function registerAllTools(
     async ({ format }) => {
       const rows = listYears(db);
       const md = `# WWDC years\n\n${rows.map((r) => `- **${r.year}** — ${r.count} sessions`).join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { years: rows }) }] };
+      return toolSuccess(formatResponse(format, md, { years: rows }), { years: rows });
     },
   );
 
@@ -1179,7 +1179,7 @@ export function registerAllTools(
     async ({ limit, format }) => {
       const rows = listTopics(db).slice(0, limit);
       const md = `# Topics (top ${rows.length})\n\n${rows.map((r) => `- ${r.topic} — ${r.count}`).join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { topics: rows }) }] };
+      return toolSuccess(formatResponse(format, md, { topics: rows }), { topics: rows });
     },
   );
 
@@ -1196,7 +1196,7 @@ export function registerAllTools(
       const all = listPathways(db);
       const rows = category ? all.filter((p) => p.category.toLowerCase() === category.toLowerCase()) : all;
       const md = `# Pathways (${rows.length})\n\n${rows.map((p) => `## ${p.title}\n*${p.category}* — ${p.description}\n- id: \`${p.id}\`\n- ${p.steps.length} steps`).join("\n\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { pathways: rows }) }] };
+      return toolSuccess(formatResponse(format, md, { pathways: rows }), { pathways: rows });
     },
   );
 
@@ -1213,7 +1213,7 @@ export function registerAllTools(
       const p = getPathway(db, id);
       if (!p) return toolError({ tool: "wwdc_get_pathway", error: "pathway_not_found", status: "not_found", message: `pathway not found: ${sanitizeEcho(id)}`, hint: "Use wwdc_list_pathways to enumerate IDs.", fields: { id: sanitizeEcho(id) } });
       const md = `# ${p.title}\n\n${p.description}\n\n**Category:** ${p.category}\n\n## Steps\n${p.steps.map((s) => `${s.order}. [${s.kind}] ${s.title} — ${s.url}${s.estimatedTime ? ` (${s.estimatedTime})` : ""}`).join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, p) }] };
+      return toolSuccess(formatResponse(format, md, p), p);
     },
   );
 
@@ -1260,7 +1260,7 @@ export function registerAllTools(
         suggested_next_tools: ["wwdc_session_deep_link", "wwdc_list_session_code", "apple_doc_lookup"],
       } : undefined;
       const md = renderSessionMd(s, sessionJudgment);
-      return { content: [{ type: "text", text: formatResponse(format, md, { ...s, judgment: sessionJudgment }) }] };
+      return toolSuccess(formatResponse(format, md, { ...s, judgment: sessionJudgment }), { ...s, judgment: sessionJudgment });
     },
   );
 
@@ -1301,7 +1301,7 @@ export function registerAllTools(
       // integer at this point — the enum would be unreachable contract text.
       const url = deepLinkUrl(s.url, total);
       const md = `[${s.title}](${url}) — ${Math.floor(total / 60)}:${(total % 60).toString().padStart(2, "0")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { id, url, seconds: total }) }] };
+      return toolSuccess(formatResponse(format, md, { id, url, seconds: total }), { id, url, seconds: total });
     },
   );
 
@@ -1319,7 +1319,7 @@ export function registerAllTools(
       const md = refs.length
         ? `# Sample code for ${sanitizeEcho(id)}\n\n${refs.map((r) => `- [${r.kind}] ${r.title} — ${r.url}`).join("\n")}`
         : `No sample-code links recorded for ${sanitizeEcho(id)}.`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { id, count: refs.length, refs }) }] };
+      return toolSuccess(formatResponse(format, md, { id, count: refs.length, refs }), { id, count: refs.length, refs });
     },
   );
 
@@ -1328,7 +1328,7 @@ export function registerAllTools(
     "wwdc_sample_code_grep",
     {
       title: "Grep WWDC sample-code refs",
-      description: "Filter all indexed sample-code refs by substring/regex over title and URL (e.g. find sessions with `.zip` or `SwiftData`). Returns what was searched when nothing matches.",
+      description: "Filter all indexed sample-code refs by substring/regex over title and URL (e.g. find sessions with `.zip` or `SwiftData`). Returns what was searched when nothing matches. Use to find sample code by title/URL text across all sessions. To browse projects by year or topic skip this and use wwdc_sample_code_list; for one known session use wwdc_list_session_code.",
       inputSchema: {
         pattern: z.string().min(1).max(MAX_QUERY_CHARS).describe("Regex or literal substring matched against each ref's title and URL."),
         is_regex: z.boolean().default(false),
@@ -1355,7 +1355,7 @@ export function registerAllTools(
         ? `\n\nNo sample-code refs match. Searched ${rows.length} indexed refs (${searched.mode} over title + URL). Browse what is indexed with \`wwdc_sample_code_list\`, or broaden the pattern.`
         : "";
       const md = `# Sample-code grep: ${sanitizeEcho(pattern)}\n\n${hits.map((h) => `- [${h.session_id ?? "?"}] ${h.title}\n  ${h.url}`).join("\n")}${emptyNote}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { pattern, count: hits.length, hits, searched }) }] };
+      return toolSuccess(formatResponse(format, md, { pattern, count: hits.length, hits, searched }), { pattern, count: hits.length, hits, searched });
     },
   );
 
@@ -1364,7 +1364,7 @@ export function registerAllTools(
     "apple_doc_lookup",
     {
       title: "Lookup an Apple developer doc",
-      description: "Fetch an Apple /documentation JSON node by path (e.g. 'swiftui/view', 'foundationmodels/languagemodel'). Returns live data (no cache).",
+      description: "Fetch an Apple /documentation JSON node by path (e.g. 'swiftui/view', 'foundationmodels/languagemodel'). Returns live data (no cache). Use only when you need live, uncached data for a known path. Otherwise skip this and use apple_doc_get, which serves the same page from the local index; to find a path use wwdc_search first.",
       inputSchema: {
         path: z.string().min(1).describe("Framework path or Apple documentation URL, e.g. `swiftui/view` or `https://developer.apple.com/documentation/swiftui/view`."),
         format: formatArg,
@@ -1396,7 +1396,7 @@ export function registerAllTools(
         const title = data.metadata?.title ?? clean;
         const abstract = (data.abstract ?? []).map((a) => a.text).join("");
         const md = `# ${title}\n\n${abstract}\n\n${htmlUrl}`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { title, abstract, url: htmlUrl, raw: data }) }] };
+        return toolSuccess(formatResponse(format, md, { title, abstract, url: htmlUrl, raw: data }), { title, abstract, url: htmlUrl, raw: data });
       } catch (e: any) {
         if (e instanceof HttpError && e.status >= 400 && e.status < 500) {
           // httpGet throws HttpError on any 4xx, so the >=400 branch above is
@@ -1433,7 +1433,7 @@ export function registerAllTools(
       const doc = getAppleDoc(db, normalized.clean.toLowerCase());
       if (!doc) return toolError({ tool: "apple_doc_get", error: "apple_doc_not_found", status: "not_found", message: `indexed Apple doc not found: ${sanitizeEcho(normalized.clean)}`, hint: "Run: npm run ingest:docs", fields: { path: sanitizeEcho(normalized.clean) } });
       const md = `# ${doc.title}\n\n${doc.abstract}\n\n**Path:** ${doc.id}\n**Modules:** ${doc.modules.join(", ") || "none"}\n**Platforms:** ${doc.platforms.join(", ") || "none"}\n**Role:** ${doc.role ?? "unknown"}${doc.symbolKind ? `\n**Symbol kind:** ${doc.symbolKind}` : ""}\n\n${truncate(doc.body, body_chars)}\n\n${doc.url}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, include_raw ? doc : { ...doc, rawJson: undefined }) }] };
+      return toolSuccess(formatResponse(format, md, include_raw ? doc : { ...doc, rawJson: undefined }), include_raw ? doc : { ...doc, rawJson: undefined });
     },
   );
 
@@ -1450,7 +1450,7 @@ export function registerAllTools(
       const t = getTutorial(db, id);
       if (!t) return toolError({ tool: "apple_tutorial_get", error: "tutorial_not_found", status: "not_found", message: `tutorial not found: ${sanitizeEcho(id)}`, hint: "Run: npm run ingest:tutorials", fields: { id: sanitizeEcho(id) } });
       const md = `# ${t.title}\n\n*${t.category ?? ""}*${t.estimatedTime ? ` — ${t.estimatedTime}` : ""}\n\n${truncate(t.body, 8000)}\n\n${t.url}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, t) }] };
+      return toolSuccess(formatResponse(format, md, t), t);
     },
   );
 
@@ -1459,14 +1459,14 @@ export function registerAllTools(
     "apple_hig_search",
     {
       title: "Search Human Interface Guidelines",
-      description: "Keyword search across HIG topics (components, patterns, platforms).",
+      description: "Keyword search across HIG topics (components, patterns, platforms). Use for a HIG keyword question. To browse HIG by category skip this and use apple_hig_list; for non-HIG sources use wwdc_search.",
       inputSchema: { query: queryArg, limit: limitArg, format: formatArg },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async ({ query, limit, format }) => {
       const { hits, total } = searchHigFts(db, ftsQuote(query), limit, 0);
       const md = `# HIG results for: ${sanitizeEcho(query)}\n\n${hits.map((h) => `- **${h.title}** — ${h.url}\n  ${h.snippet ?? ""}`).join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { total, hits }) }] };
+      return toolSuccess(formatResponse(format, md, { total, hits }), { total, hits });
     },
   );
 
@@ -1483,7 +1483,7 @@ export function registerAllTools(
       const p = getEvolution(db, id);
       if (!p) return toolError({ tool: "apple_swift_evolution_get", error: "proposal_not_found", status: "not_found", message: `proposal not found: ${sanitizeEcho(id)}`, hint: "Run npm run ingest:evolution; id format: SE-0428.", fields: { id: sanitizeEcho(id) } });
       const md = `# ${p.id}: ${p.title}\n\n**Status:** ${p.status}  **Authors:** ${p.authors.join(", ")}${p.swiftVersion ? `  **Swift:** ${p.swiftVersion}` : ""}\n\n${truncate(p.body, 10000)}\n\n${p.url}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, p) }] };
+      return toolSuccess(formatResponse(format, md, p), p);
     },
   );
 
@@ -1492,7 +1492,7 @@ export function registerAllTools(
     "apple_swift_evolution_list",
     {
       title: "List Swift Evolution proposals",
-      description: "List proposals (optionally filter by status: Implemented, Accepted, Rejected, Active review).",
+      description: "List proposals (optionally filter by status: Implemented, Accepted, Rejected, Active review). Use for a simple status browse. Skip this when filtering by Swift version, author, or keyword -- use apple_swift_evolution_filter; for one known proposal id use apple_swift_evolution_get.",
       inputSchema: {
         status: z.string().optional(),
         limit: limitArg,
@@ -1507,7 +1507,7 @@ export function registerAllTools(
         : db.prepare(`SELECT id, number, title, status, url FROM evolution ORDER BY number LIMIT ? OFFSET ?`).all(limit, offset);
       const safeStatus = sanitizeEcho(status ?? "");
       const md = `# Swift Evolution proposals${status ? ` — ${safeStatus}` : ""} (${rows.length})\n\n${(rows as any[]).map((r) => `- **${r.id}** ${r.title} — ${r.status}`).join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { count: rows.length, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { count: rows.length, rows }), { count: rows.length, rows });
     },
   );
 
@@ -1517,7 +1517,7 @@ export function registerAllTools(
     {
       title: "Find Apple Swift patterns",
       description:
-        "Find repeated implementation/product patterns across indexed WWDC sessions, Apple docs, tutorials, HIG, and Swift Evolution. Use for API adoption, app architecture, and opportunity discovery.",
+        "Find repeated implementation/product patterns across indexed WWDC sessions, Apple docs, tutorials, HIG, and Swift Evolution. Use for API adoption, app architecture, and opportunity discovery. Use only when you need a pattern corroborated across multiple source kinds. For a single topic or document skip this and use wwdc_search; for a repo-level audit use swift_app_audit.",
       inputSchema: {
         query: z.string().min(1).max(MAX_QUERY_CHARS).describe("Pattern area, API, feature, or product need, e.g. `App Intents Spotlight actions` or `SwiftData migration`."),
         platforms: z.array(platformArg).default([]),
@@ -1581,10 +1581,7 @@ export function registerAllTools(
         const lines = pattern.evidence.slice(0, 6).map((hit) => `  - [${hit.kind}] ${hit.title}${hit.year ? ` — WWDC ${hit.year}` : ""}\n    ${hit.url}`);
         return `## ${pattern.term}\n- strength: ${pattern.strength}\n- sources: ${pattern.sourceKinds.join(", ")}\n- next tools: ${pattern.suggested_next_tools.join(", ") || "none"}\n${lines.join("\n")}`;
       }).join("\n\n")}\n\n## Judgment\n- strong patterns: ${strong.length}\n- caveats: ${caveats.join("; ") || "none"}`;
-      return {
-        content: [{
-          type: "text",
-          text: formatResponse(format, md, {
+      const successData = {
             query,
             platforms,
             frameworks,
@@ -1597,9 +1594,8 @@ export function registerAllTools(
               strong_patterns: strong.length,
               caveats,
             },
-          }),
-        }],
-      };
+          };
+      return toolSuccess(formatResponse(format, md, successData), successData);
     },
   );
 
@@ -1820,10 +1816,7 @@ export function registerAllTools(
         summary,
       });
       const md = releaseHandoff ? `${baseMd}\n\n${renderAiScentHandoff(releaseHandoff)}` : baseMd;
-      return {
-        content: [{
-          type: "text",
-          text: formatResponse(format, md, {
+      const successData = {
             focus,
             platforms,
             frameworks,
@@ -1842,9 +1835,8 @@ export function registerAllTools(
             results: { sessions, docs, tutorials, hig, evolution },
             validation,
             ingest_status: ingestStatus,
-          }),
-        }],
-      };
+          };
+      return toolSuccess(formatResponse(format, md, successData), successData);
     },
   );
 
@@ -1863,10 +1855,10 @@ export function registerAllTools(
     async ({ chapter, format }) => {
       const row = getSwiftBookChapter(db, chapter.toLowerCase().replace(/\s+/g, "-"));
       if (!row) {
-        return { content: [{ type: "text", text: `No Swift book chapter found for '${sanitizeEcho(chapter)}'. Run 'npm run ingest:swiftbook' first, or search with wwdc_search.` }] };
+        return toolSuccess(`No Swift book chapter found for '${sanitizeEcho(chapter)}'. Run 'npm run ingest:swiftbook' first, or search with wwdc_search.`, { count: 0 });
       }
       const md = `# [Swift Book] ${row.title}\n**Section:** ${row.section}\n${row.url}\n\n${row.body}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, row) }] };
+      return toolSuccess(formatResponse(format, md, row), row);
     },
   );
 
@@ -1875,7 +1867,7 @@ export function registerAllTools(
     "appstore_guidelines_search",
     {
       title: "Search App Store Review Guidelines",
-      description: "Search indexed App Store Review Guidelines sections by keyword and return matching section titles, excerpts, and source references.",
+      description: "Search indexed App Store Review Guidelines sections by keyword and return matching section titles, excerpts, and source references. Use for a keyword or policy question. For a known section slug or number skip this and use appstore_guideline_get.",
       inputSchema: {
         query: z.string().min(1).max(MAX_QUERY_CHARS).describe("Search query, e.g. 'privacy tracking', 'in-app purchase', 'advertising', 'kids category'."),
         limit: limitArg,
@@ -1889,10 +1881,10 @@ export function registerAllTools(
       const hits = searchAppStoreGuidelinesFts(db, safeFts, limit, offset);
       const safeQuery = sanitizeEcho(query); // TL-035: no raw caller input in rendered markdown
       if (hits.length === 0) {
-        return { content: [{ type: "text", text: `No App Store guideline sections matched '${safeQuery}'. Run 'npm run ingest:appstore' to populate the index.` }] };
+        return toolSuccess(`No App Store guideline sections matched '${safeQuery}'. Run 'npm run ingest:appstore' to populate the index.`, { count: 0 });
       }
       const md = `# App Store Review Guidelines: ${safeQuery}\n\n${hits.map((h) => `- **${h.title}**\n  ${h.url}${h.snippet ? `\n  _${h.snippet}_` : ""}`).join("\n")}\n\n_${hits.length} sections shown_`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { hits, query }) }] };
+      return toolSuccess(formatResponse(format, md, { hits, query }), { hits, query });
     },
   );
 
@@ -1915,7 +1907,7 @@ export function registerAllTools(
       const { hits, earliestYear } = findApiIntroduction(db, fts, limit);
       if (hits.length === 0) {
         const md = `No WWDC sessions found mentioning **${sanitizeEcho(symbol)}**. The symbol may not be indexed, or it may predate the indexed sessions. Try \`wwdc_search\` with a broader term.`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { symbol, hits: [], earliestYear: null }) }] };
+        return toolSuccess(formatResponse(format, md, { symbol, hits: [], earliestYear: null }), { symbol, hits: [], earliestYear: null });
       }
       const introLine = earliestYear
         ? `**Likely introduced:** WWDC ${earliestYear} (earliest session match)`
@@ -1924,7 +1916,7 @@ export function registerAllTools(
         .map((h) => `- **WWDC ${h.year ?? "?"}** — ${h.title}\n  ${h.url}${h.snippet ? `\n  _${h.snippet}_` : ""}`)
         .join("\n");
       const md = `# API Introduction: ${sanitizeEcho(symbol)}\n\n${introLine}\n\n## Sessions (oldest first)\n\n${sessionList}\n\n_${hits.length} session(s) shown_`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { symbol, hits, earliestYear }) }] };
+      return toolSuccess(formatResponse(format, md, { symbol, hits, earliestYear }), { symbol, hits, earliestYear });
     },
   );
 
@@ -1967,7 +1959,7 @@ export function registerAllTools(
         ? ""
         : `\n\n_Sessions from WWDC ${year_b} that don't appear in WWDC ${year_a} are likely new additions._`;
       const md = `# What changed: ${sanitizeEcho(topic)} (WWDC ${year_a} vs ${year_b})\n\n## WWDC ${year_a}\n\n${renderList(hitsA)}\n\n## WWDC ${year_b}\n\n${renderList(hitsB)}${newNote}${tail}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { topic, year_a, year_b, hitsA, hitsB }) }] };
+      return toolSuccess(formatResponse(format, md, { topic, year_a, year_b, hitsA, hitsB }), { topic, year_a, year_b, hitsA, hitsB });
     },
   );
 
@@ -1993,13 +1985,13 @@ export function registerAllTools(
       const { seedTitle, seedYear, hits } = result;
       if (hits.length === 0) {
         const md = `No related sessions found for **${seedTitle}** (WWDC ${seedYear}). Try \`wwdc_search\` with the same topic for broader results.`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { session_id, seedTitle, seedYear, hits: [] }) }] };
+        return toolSuccess(formatResponse(format, md, { session_id, seedTitle, seedYear, hits: [] }), { session_id, seedTitle, seedYear, hits: [] });
       }
       const sessionList = hits
         .map((h) => `- **WWDC ${h.year ?? "?"}** — ${h.title}\n  ${h.url}${h.snippet ? `\n  _${h.snippet}_` : ""}`)
         .join("\n");
       const md = `## Related sessions for ${seedTitle} (WWDC ${seedYear})\n\n${sessionList}\n\n_${hits.length} related session(s) found_`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { session_id, seedTitle, seedYear, hits }) }] };
+      return toolSuccess(formatResponse(format, md, { session_id, seedTitle, seedYear, hits }), { session_id, seedTitle, seedYear, hits });
     },
   );
 
@@ -2008,7 +2000,7 @@ export function registerAllTools(
     "apple_hig_list",
     {
       title: "Browse Human Interface Guidelines entries",
-      description: "List HIG entries with optional category and keyword filters. Groups results by category. Use apple_hig_search for full-text FTS search; use this to browse by category (e.g. 'Foundations', 'Components', 'Inputs').",
+      description: "List HIG entries with optional category and keyword filters. Groups results by category. Use apple_hig_search for full-text FTS search; use this to browse by category (e.g. 'Foundations', 'Components', 'Inputs'). Skip this for a keyword question -- apple_hig_search is the full-text route.",
       inputSchema: {
         section: z.string().optional().describe("HIG category substring filter, e.g. 'Foundations', 'Components', 'Inputs'."),
         keyword: z.string().optional().describe("Keyword filter applied to title and body."),
@@ -2035,7 +2027,7 @@ export function registerAllTools(
         }
       }
       const md = mdLines.join("\n");
-      return { content: [{ type: "text", text: formatResponse(format, md, { total, count: rows.length, rows: rows.map((r) => ({ ...r, category: r.category ?? null })) }) }] };
+      return toolSuccess(formatResponse(format, md, { total, count: rows.length, rows: rows.map((r) => ({ ...r, category: r.category ?? null })) }), { total, count: rows.length, rows: rows.map((r) => ({ ...r, category: r.category ?? null })) });
     },
   );
 
@@ -2044,7 +2036,7 @@ export function registerAllTools(
     "apple_swift_evolution_filter",
     {
       title: "Filter Swift Evolution proposals",
-      description: "List Swift Evolution proposals with rich filters: Swift version, status, author, keyword FTS. Returns a markdown table. Use apple_swift_evolution_get for the full body of a specific proposal.",
+      description: "List Swift Evolution proposals with rich filters: Swift version, status, author, keyword FTS. Returns a markdown table. Use apple_swift_evolution_get for the full body of a specific proposal. Skip the plain apple_swift_evolution_list when you need these filters; skip both list tools when you already have a proposal id.",
       inputSchema: {
         swift_version: z.string().optional().describe("Swift version prefix, e.g. '5.9', '6.0', '6.1'."),
         status: z.string().optional().describe("Status substring, e.g. 'Implemented', 'Accepted', 'Rejected', 'Active review', 'Withdrawn'."),
@@ -2064,7 +2056,7 @@ export function registerAllTools(
         return `| SE-${String(r.number).padStart(4, "0")} | ${r.title} | ${r.status ?? "?"} | ${r.swift_version ?? "?"} | ${authorsArr.join(", ")} | [link](${r.url}) |`;
       });
       const md = `# Swift Evolution proposals (${total} total, showing ${rows.length})\n\n${tableHeader}\n${tableRows.join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { total, count: rows.length, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { total, count: rows.length, rows }), { total, count: rows.length, rows });
     },
   );
 
@@ -2073,7 +2065,7 @@ export function registerAllTools(
     "wwdc_session_transcript_full",
     {
       title: "Read full WWDC session transcript in chunks",
-      description: "Retrieve the complete transcript of a WWDC session in paginated chunks. Use chunk_index=0 to start, then increment until chunk_index >= totalChunks. Useful for sessions where the excerpt in wwdc_get_session is insufficient.",
+      description: "Retrieve the complete transcript of a WWDC session in paginated chunks. Useful for sessions where the excerpt in wwdc_get_session is insufficient.",
       inputSchema: {
         id: z.string().min(1).describe("Session ID, e.g. wwdc2024-10150."),
         chunk_index: z.number().int().min(0).default(0).describe("0-based chunk index."),
@@ -2089,16 +2081,19 @@ export function registerAllTools(
       }
       const { title, year, url, chunk, chunkIndex, totalChunks, transcriptLength } = result;
       if (transcriptLength === 0) {
-        return { content: [{ type: "text", text: `No transcript available for **${title}** (WWDC ${year}).` }] };
+        return toolSuccess(`No transcript available for **${title}** (WWDC ${year}).`, { count: 0 });
       }
       if (chunkIndex >= totalChunks) {
-        return { content: [{ type: "text", text: `Chunk index ${chunkIndex} is out of range (${totalChunks} total chunks for this transcript).` }] };
+        return toolSuccess(`Chunk index ${chunkIndex} is out of range (${totalChunks} total chunks for this transcript).`, { chunkIndex, totalChunks });
       }
       const start = chunkIndex * chunk_size;
       const end = Math.min(start + chunk_size, transcriptLength);
       const header = `# ${title} — WWDC ${year}\nChunk ${chunkIndex + 1}/${totalChunks} (chars ${start + 1}–${end} of ${transcriptLength})\n${url}\n\n`;
-      const md = `${header}${chunk}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { id, title, year, url, chunkIndex, totalChunks, transcriptLength, chunk }) }] };
+      const nextNote = chunkIndex + 1 < totalChunks
+        ? "\n\n---\nChunk " + (chunkIndex + 1) + " of " + totalChunks + ". To keep reading, call wwdc_session_transcript_full again with chunk_index=" + (chunkIndex + 1) + "; continue until chunk_index reaches " + (totalChunks - 1) + " (the last chunk)."
+        : "\n\n---\nThis is the last chunk (" + totalChunks + " of " + totalChunks + "); the full transcript has now been returned.";
+      const md = `${header}${chunk}${nextNote}`;
+      return toolSuccess(formatResponse(format, md, { id, title, year, url, chunkIndex, totalChunks, transcriptLength, chunk }), { id, title, year, url, chunkIndex, totalChunks, transcriptLength, chunk });
     },
   );
 
@@ -2120,16 +2115,16 @@ export function registerAllTools(
       if ("year" in result && result.year !== undefined) {
         const { topics } = result;
         if (topics.length === 0) {
-          return { content: [{ type: "text", text: `No topics found for WWDC ${year}. Make sure sessions are indexed with \`npm run ingest:wwdc\`.` }] };
+          return toolSuccess(`No topics found for WWDC ${year}. Make sure sessions are indexed with \`npm run ingest:wwdc\`.`, { count: 0 });
         }
         const md = `# Top topics — WWDC ${year}\n\n${topics.map((t, i) => `${i + 1}. **${t.topic}** — ${t.count} session${t.count === 1 ? "" : "s"}`).join("\n")}`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { year, topics }) }] };
+        return toolSuccess(formatResponse(format, md, { year, topics }), { year, topics });
       }
       // Cross-year comparison
       const { years } = result as { years: Record<number, Array<{ topic: string; count: number }>> };
       const yearKeys = Object.keys(years).map(Number).sort((a, b) => a - b);
       if (yearKeys.length === 0) {
-        return { content: [{ type: "text", text: "No session data found. Run `npm run ingest:wwdc` to populate the index." }] };
+        return toolSuccess("No session data found. Run `npm run ingest:wwdc` to populate the index.", { count: 0 });
       }
       // Collect all topics across years
       const allTopics = new Set<string>();
@@ -2147,7 +2142,7 @@ export function registerAllTools(
         return `| ${topic} | ${cells.join(" | ")} |`;
       });
       const md = `# WWDC topics by year (top ${sortedTopics.length})\n\n${header}\n${dataRows.join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { years }) }] };
+      return toolSuccess(formatResponse(format, md, { years }), { years });
     },
   );
 
@@ -2170,7 +2165,7 @@ export function registerAllTools(
     async ({ year, topic, tag, limit, offset, format }) => {
       const { rows, total } = listSampleCode(db, { year, topic, tag, limit, offset });
       if (rows.length === 0) {
-        return { content: [{ type: "text", text: `No sample code found${year ? ` for WWDC ${year}` : ""}. Run \`npm run ingest:wwdc\` to populate the index.` }] };
+        return toolSuccess(`No sample code found${year ? ` for WWDC ${year}` : ""}. Run \`npm run ingest:wwdc\` to populate the index.`, { count: 0 });
       }
       // Group by year
       const grouped = new Map<string, typeof rows>();
@@ -2188,7 +2183,7 @@ export function registerAllTools(
         }
       }
       const md = mdLines.join("\n");
-      return { content: [{ type: "text", text: formatResponse(format, md, { total, count: rows.length, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { total, count: rows.length, rows }), { total, count: rows.length, rows });
     },
   );
 
@@ -2197,7 +2192,7 @@ export function registerAllTools(
     "wwdc_list_sessions",
     {
       title: "List WWDC sessions for a year",
-      description: "Browse all sessions for a given WWDC year with optional topic, transcript, and sample-code filters. Returns session number, title, duration, and flags for transcript/sample-code availability.",
+      description: "Browse all sessions for a given WWDC year with optional topic, transcript, and sample-code filters. Returns session number, title, duration, and flags for transcript/sample-code availability. Use to browse one year. For a cross-year topic or keyword question skip this and use wwdc_search.",
       inputSchema: {
         year: z.number().int().describe("WWDC year, e.g. 2024."),
         sort_by: z.enum(["session_number", "duration", "title"]).default("session_number").describe("Sort column."),
@@ -2222,14 +2217,14 @@ export function registerAllTools(
         offset,
       });
       if (rows.length === 0) {
-        return { content: [{ type: "text", text: `No sessions found for WWDC ${year}${topic ? ` with topic '${sanitizeEcho(topic)}'` : ""}. Run \`npm run ingest:wwdc\` to populate the index.` }] };
+        return toolSuccess(`No sessions found for WWDC ${year}${topic ? ` with topic '${sanitizeEcho(topic)}'` : ""}. Run \`npm run ingest:wwdc\` to populate the index.`, { count: 0 });
       }
       const lines = rows.map((r) => {
         const flags = [r.has_transcript ? "📝" : "", r.has_sample_code ? "💻" : ""].filter(Boolean).join(" ");
         return `- [${r.session_number}] [${r.title}](${r.url}) — ${r.duration ?? "?"}min${flags ? " " + flags : ""}`;
       });
       const md = `## WWDC ${year} Sessions (${total} total)\n\n${lines.join("\n")}\n\n_${rows.length} shown / ${total} matched_`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { year, total, count: rows.length, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { year, total, count: rows.length, rows }), { year, total, count: rows.length, rows });
     },
   );
 
@@ -2250,7 +2245,7 @@ export function registerAllTools(
     async ({ speaker, year, limit, format }) => {
       const hits = findSessionsBySpeaker(db, speaker, year, limit);
       if (hits.length === 0) {
-        return { content: [{ type: "text", text: `No sessions found for speaker matching '${sanitizeEcho(speaker)}'${year ? ` in WWDC ${year}` : ""}.` }] };
+        return toolSuccess(`No sessions found for speaker matching '${sanitizeEcho(speaker)}'${year ? ` in WWDC ${year}` : ""}.`, { count: 0 });
       }
       // Group by year
       const grouped = new Map<number, typeof hits>();
@@ -2267,7 +2262,7 @@ export function registerAllTools(
           mdLines.push(`- [${s.title}](${s.url})${speakersStr ? ` — ${speakersStr}` : ""}`);
         }
       }
-      return { content: [{ type: "text", text: formatResponse(format, mdLines.join("\n"), { speaker, year, count: hits.length, hits }) }] };
+      return toolSuccess(formatResponse(format, mdLines.join("\n"), { speaker, year, count: hits.length, hits }), { speaker, year, count: hits.length, hits });
     },
   );
 
@@ -2276,7 +2271,7 @@ export function registerAllTools(
     "wwdc_transcript_search",
     {
       title: "Full-text search inside WWDC transcripts",
-      description: "Search the full text of indexed WWDC transcripts using FTS5. Returns matching sessions with a snippet showing the matched text in context.",
+      description: "Search the full text of indexed WWDC transcripts using FTS5. Returns matching sessions with a snippet showing the matched text in context. Use only when the exact words spoken in a talk matter. For a topic or API question skip this and use wwdc_search; for one known API symbol use wwdc_sessions_for_api.",
       inputSchema: {
         query: z.string().min(1).max(MAX_QUERY_CHARS).describe("Search phrase, e.g. 'Swift concurrency structured' or 'observable macro'."),
         year: z.number().int().optional().describe("Restrict to a specific WWDC year."),
@@ -2292,14 +2287,14 @@ export function registerAllTools(
       const { hits, total } = searchTranscripts(db, ftsQuote(query), { year, yearMin: year_min, yearMax: year_max, limit, offset });
       const safeQuery = sanitizeEcho(query); // TL-035: no raw caller input in rendered markdown
       if (hits.length === 0) {
-        return { content: [{ type: "text", text: `No transcript matches for **${safeQuery}**. Try broader terms or check \`wwdc_ingest_status\` to confirm transcripts are indexed.` }] };
+        return toolSuccess(`No transcript matches for **${safeQuery}**. Try broader terms or check \`wwdc_ingest_status\` to confirm transcripts are indexed.`, { count: 0 });
       }
       const lines = hits.map((h) => {
         const snippet = h.snippet ? `\n  _${h.snippet}_` : "";
         return `- **${h.title}**${h.year ? ` — WWDC ${h.year}` : ""}\n  ${h.url}${snippet}`;
       });
       const md = `# Transcript search: "${safeQuery}"\n\n${lines.join("\n")}\n\n_${hits.length} shown / ${total} matched_`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { query, total, count: hits.length, hits }) }] };
+      return toolSuccess(formatResponse(format, md, { query, total, count: hits.length, hits }), { query, total, count: hits.length, hits });
     },
   );
 
@@ -2321,7 +2316,7 @@ export function registerAllTools(
     async ({ framework, type, limit, offset, format }) => {
       const { rows, total } = listDocsByFramework(db, framework, { type, limit, offset });
       if (rows.length === 0) {
-        return { content: [{ type: "text", text: `No docs indexed for framework '${sanitizeEcho(framework)}'${type ? ` with type '${sanitizeEcho(type)}'` : ""}. Run \`npm run ingest:appledocs\` to populate the index.` }] };
+        return toolSuccess(`No docs indexed for framework '${sanitizeEcho(framework)}'${type ? ` with type '${sanitizeEcho(type)}'` : ""}. Run \`npm run ingest:appledocs\` to populate the index.`, { count: 0 });
       }
       // Group by role
       const grouped = new Map<string, typeof rows>();
@@ -2338,7 +2333,7 @@ export function registerAllTools(
         }
       }
       mdLines.push(`\n_${rows.length} shown / ${total} total_`);
-      return { content: [{ type: "text", text: formatResponse(format, mdLines.join("\n"), { framework, total, count: rows.length, rows }) }] };
+      return toolSuccess(formatResponse(format, mdLines.join("\n"), { framework, total, count: rows.length, rows }), { framework, total, count: rows.length, rows });
     },
   );
 
@@ -2358,13 +2353,13 @@ export function registerAllTools(
       const { exact, partialMatches } = getAppStoreGuidelineById(db, id);
       if (exact) {
         const md = `## App Store Guideline ${exact.sectionNumber || exact.id}: ${exact.title}\n\n${exact.body}\n\n[View on developer.apple.com](${exact.url})`;
-        return { content: [{ type: "text", text: formatResponse(format, md, exact) }] };
+        return toolSuccess(formatResponse(format, md, exact), exact);
       }
       if (partialMatches.length > 0) {
         const md = `No exact match for '${sanitizeEcho(id)}'. Closest matches:\n\n${partialMatches.map((g) => `- **${g.sectionNumber || g.id}** — [${g.title}](${g.url})`).join("\n")}`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { query: id, partialMatches }) }] };
+        return toolSuccess(formatResponse(format, md, { query: id, partialMatches }), { query: id, partialMatches });
       }
-      return { content: [{ type: "text", text: `No guideline found for '${sanitizeEcho(id)}'. Use \`appstore_guidelines_search\` to browse by keyword.` }] };
+      return toolSuccess(`No guideline found for '${sanitizeEcho(id)}'. Use \`appstore_guidelines_search\` to browse by keyword.`, { count: 0 });
     },
   );
 
@@ -2420,7 +2415,7 @@ export function registerAllTools(
           ? `\n\n## Corpus version\n- **EMPTY CORPUS — 0 sessions indexed** in the database at \`${DB_PATH}\`. If this deployment is supposed to have a corpus, the data volume is missing or the DB path is wrong; an absent DB file is created empty on open, so this is how a missing corpus presents.${freshNote} Only run \`npm run ingest:all\` if this is a genuinely new install.`
           : `\n\n## Corpus version\n- **UNSTAMPED CORPUS — ${sessionsIndexed} session${sessionsIndexed === 1 ? "" : "s"} indexed, but no version stamp recorded.** The last ingest run did not complete cleanly (see the per-source errors above); re-run \`npm run ingest:all\` (or the failed source's own ingest) to complete and stamp the corpus.`;
       const md = `# Ingest status\n\n${status.map((s) => `- **${s.source}** — last run: ${s.lastRunAt}, items: ${s.itemsIngested}, errors: ${s.errors}${s.notes ? ` (${s.notes})` : ""}`).join("\n")}${corpusMd}\n\n## Added since ${sinceIso}\n${recent.map((r) => `- [${r.year}] ${r.title} (${r.id})`).join("\n")}`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { status, recent, since: sinceIso, corpus: versionStamp, corpus_state: corpusState, db_path: DB_PATH, sessions_indexed: sessionsIndexed, db_freshly_created: opts.dbFreshlyCreated === true, corpus_counts: counts }) }] };
+      return toolSuccess(formatResponse(format, md, { status, recent, since: sinceIso, corpus: versionStamp, corpus_state: corpusState, db_path: DB_PATH, sessions_indexed: sessionsIndexed, db_freshly_created: opts.dbFreshlyCreated === true, corpus_counts: counts }), { status, recent, since: sinceIso, corpus: versionStamp, corpus_state: corpusState, db_path: DB_PATH, sessions_indexed: sessionsIndexed, db_freshly_created: opts.dbFreshlyCreated === true, corpus_counts: counts });
     },
   );
 
@@ -2470,7 +2465,7 @@ export function registerAllTools(
         // symbol absent from the index supports no verdict either way.
         md = `# ${safeApi} — deprecation unknown\n\n**${safeApi}** is not in the API index, so its deprecation status can't be determined. A missing entry is not evidence that an API is current.\n\nTip: try \`apple_doc_lookup\` for live availability info.`;
       }
-      return { content: [{ type: "text", text: formatResponse(format, md, { api_name, rows, fallback, state }) }] };
+      return toolSuccess(formatResponse(format, md, { api_name, rows, fallback, state }), { api_name, rows, fallback, state });
     },
   );
 
@@ -2500,7 +2495,7 @@ export function registerAllTools(
         }).join("\n\n");
         md = `# ${safeApi} — availability\n\n${items}`;
       }
-      return { content: [{ type: "text", text: formatResponse(format, md, { api_name, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { api_name, rows }), { api_name, rows });
     },
   );
 
@@ -2509,7 +2504,7 @@ export function registerAllTools(
     "apple_release_notes_search",
     {
       title: "Search Apple release notes",
-      description: "Full-text search across Apple OS/SDK release notes (iOS, macOS, Xcode, watchOS, tvOS, visionOS). Returns matching entries with snippets.",
+      description: "Full-text search across Apple OS/SDK release notes (iOS, macOS, Xcode, watchOS, tvOS, visionOS). Returns matching entries with snippets. Use only for release-note entries. For deprecation or introduction questions skip this and use apple_api_deprecation / wwdc_find_api_introduction.",
       inputSchema: {
         query: z.string().min(1).max(MAX_QUERY_CHARS).describe("Search query, e.g. \"SwiftUI deprecation\", \"StoreKit 2\""),
         os: z.enum(["iOS", "macOS", "Xcode", "watchOS", "tvOS", "visionOS"]).optional().describe("Filter by OS/platform"),
@@ -2534,7 +2529,7 @@ export function registerAllTools(
         ).join("\n");
         md = `# Release notes: ${safeQuery}${os ? ` (${os})` : ""}\n\n${items}\n\n_${rows.length} results shown_`;
       }
-      return { content: [{ type: "text", text: formatResponse(format, md, { query, os, rows, tableExists }) }] };
+      return toolSuccess(formatResponse(format, md, { query, os, rows, tableExists }), { query, os, rows, tableExists });
     },
   );
 
@@ -2567,7 +2562,7 @@ export function registerAllTools(
           : "\n\n## WWDC sessions\nNo sessions matched the replacement symbol.";
         md = `# What replaced ${safeApi}?\n\n${depMd}${sessMd}`;
       }
-      return { content: [{ type: "text", text: formatResponse(format, md, { api_name, deprecation, sessions }) }] };
+      return toolSuccess(formatResponse(format, md, { api_name, deprecation, sessions }), { api_name, deprecation, sessions });
     },
   );
 
@@ -2576,7 +2571,7 @@ export function registerAllTools(
     "apple_search_all",
     {
       title: "Federated search across all Apple content",
-      description: "Search all indexed Apple content at once: WWDC sessions, Apple docs, HIG, and Swift Evolution. Results are merged and ranked by relevance.",
+      description: "Search all indexed Apple content at once: WWDC sessions, Apple docs, HIG, and Swift Evolution. Results are merged and ranked by relevance. Use only for a quick merged sweep with no filters or judgment. For most questions skip this and use wwdc_search, which covers the same sources plus tutorials with filters and hybrid ranking; do not run both for one query.",
       inputSchema: {
         query: z.string().min(1).max(MAX_QUERY_CHARS).describe("Search query"),
         types: z.array(z.enum(["session", "doc", "hig", "evolution"])).default(["session", "doc", "hig", "evolution"]).describe("Content types to include"),
@@ -2608,7 +2603,7 @@ export function registerAllTools(
         }).join("\n\n");
         md = `# Search all: ${safeQuery}\n\n_${rows.length} results across ${types.join(", ")}_\n\n${sections}`;
       }
-      return { content: [{ type: "text", text: formatResponse(format, md, { query, types, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { query, types, rows }), { query, types, rows });
     },
   );
 
@@ -2617,7 +2612,7 @@ export function registerAllTools(
     "wwdc_sessions_for_api",
     {
       title: "WWDC sessions mentioning an API symbol",
-      description: "Find all WWDC sessions that mention a specific API symbol in title, description, or transcript. Ranked by relevance. Shows year prominently.",
+      description: "Find all WWDC sessions that mention a specific API symbol in title, description, or transcript. Ranked by relevance. Shows year prominently. Use only for one known API symbol. For a general topic skip this and use wwdc_search; to check deprecation or availability use apple_api_deprecation / apple_api_availability instead.",
       inputSchema: {
         symbol: z.string().min(1).describe("API symbol to search for, e.g. \"SwiftData\", \"Observable\", \"SwiftUI.View\""),
         year: z.number().int().optional().describe("Restrict to a specific WWDC year"),
@@ -2640,7 +2635,7 @@ export function registerAllTools(
         }).join("\n");
         md = `# Sessions mentioning: ${safeSymbol}${year ? ` (WWDC ${year})` : ""}\n\n${items}\n\n_${rows.length} sessions found_`;
       }
-      return { content: [{ type: "text", text: formatResponse(format, md, { symbol, year, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { symbol, year, rows }), { symbol, year, rows });
     },
   );
 
@@ -2670,13 +2665,13 @@ export function registerAllTools(
       if (rows.length === 0) {
         const catNote = category ? ` in category '${category}'` : "";
         const md = `No Swift Forum posts matched '${safeQuery}'${catNote}. Run \`npm run ingest -- --source swift-forums\` to populate the index.`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { query, rows: [] }) }] };
+        return toolSuccess(formatResponse(format, md, { query, rows: [] }), { query, rows: [] });
       }
       const items = rows.map((r: any) =>
         `- **${r.title}** [${r.category ?? ""}]\n  ${r.url}${r.snip ? `\n  _${r.snip}_` : ""}`,
       ).join("\n");
       const md = `# Swift Forums: ${safeQuery}\n\n${items}\n\n_${rows.length} posts shown_`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { query, category, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { query, category, rows }), { query, category, rows });
     },
   );
 
@@ -2686,7 +2681,7 @@ export function registerAllTools(
     {
       title: "Search Apple Developer Forums",
       description:
-        "Full-text search across Apple Developer Forums posts ingested from RSS feeds. Covers SwiftUI, Swift, Combine, and other recent developer discussions. Returns ranked posts with title, URL, and content snippet.",
+        "Full-text search across Apple Developer Forums posts ingested from RSS feeds. Covers SwiftUI, Swift, Combine, and other recent developer discussions. Returns ranked posts with title, URL, and content snippet. Covers Apple Developer Forums only; for official documentation or WWDC sessions skip forum search and use wwdc_search.",
       inputSchema: {
         query: z.string().min(1).max(MAX_QUERY_CHARS).describe("Search query, e.g. 'SwiftUI list performance', 'NavigationStack', 'Combine publisher'."),
         limit: limitArg,
@@ -2701,13 +2696,13 @@ export function registerAllTools(
       const safeQuery = sanitizeEcho(query); // TL-035: no raw caller input in rendered markdown
       if (rows.length === 0) {
         const md = `No Apple Developer Forum posts matched '${safeQuery}'. Run \`npm run ingest -- --source apple-dev-forums\` to populate the index.`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { query, rows: [] }) }] };
+        return toolSuccess(formatResponse(format, md, { query, rows: [] }), { query, rows: [] });
       }
       const items = rows.map((r: any) =>
         `- **${r.title}**${r.author ? ` — ${r.author}` : ""}${r.published_at ? ` (${r.published_at})` : ""}\n  ${r.url}${r.snip ? `\n  _${r.snip}_` : ""}`,
       ).join("\n");
       const md = `# Apple Developer Forums: ${safeQuery}\n\n${items}\n\n_${rows.length} posts shown_`;
-      return { content: [{ type: "text", text: formatResponse(format, md, { query, rows }) }] };
+      return toolSuccess(formatResponse(format, md, { query, rows }), { query, rows });
     },
   );
 
@@ -2739,7 +2734,7 @@ export function registerAllTools(
         let topics: string[] = [];
         try { topics = JSON.parse(session.topics ?? "[]") as string[]; } catch { /* ignore */ }
         const md = `# ${session.title} — WWDC ${session.year}\n\n${session.url}\n\n## Description (no LLM summary yet)\n${session.description ?? "No description available."}\n\n**Topics:** ${topics.join(", ") || "None"}\n\n_Run \`npm run ingest -- --source session-summaries\` to generate structured summaries._`;
-        return { content: [{ type: "text", text: formatResponse(format, md, { session_id, summary: null, session }) }] };
+        return toolSuccess(formatResponse(format, md, { session_id, summary: null, session }), { session_id, summary: null, session });
       }
       const md = [
         `# ${summary.title} — WWDC ${summary.year}`,
@@ -2755,7 +2750,7 @@ export function registerAllTools(
         ``,
         `_Generated by ${summary.model_used ?? "unknown"} at ${summary.generated_at ?? "unknown"}_`,
       ].filter((l) => l !== "").join("\n");
-      return { content: [{ type: "text", text: formatResponse(format, md, summary) }] };
+      return toolSuccess(formatResponse(format, md, summary), summary);
     },
   );
 
@@ -2777,7 +2772,7 @@ export function registerAllTools(
     async ({ entity_type, entity_id, direction, format }) => {
       const { outgoing, incoming } = getCrossReferences(db, entity_type, entity_id, direction);
       if (outgoing.length === 0 && incoming.length === 0) {
-        return { content: [{ type: "text", text: `No cross-references found for ${sanitizeEcho(entity_type)}:${sanitizeEcho(entity_id)} (direction=${direction}). The graph may not be built yet — run \`npm run ingest -- --source cross-reference\`.` }] };
+        return toolSuccess(`No cross-references found for ${sanitizeEcho(entity_type)}:${sanitizeEcho(entity_id)} (direction=${direction}). The graph may not be built yet — run \`npm run ingest -- --source cross-reference\`.`, { count: 0 });
       }
       const lines: string[] = [`# Cross-references: ${sanitizeEcho(entity_type)}:${sanitizeEcho(entity_id)}\n`];
       if (outgoing.length > 0) {
@@ -2793,7 +2788,7 @@ export function registerAllTools(
         }
       }
       const md = lines.join("\n");
-      return { content: [{ type: "text", text: formatResponse(format, md, { entity_type, entity_id, direction, outgoing, incoming }) }] };
+      return toolSuccess(formatResponse(format, md, { entity_type, entity_id, direction, outgoing, incoming }), { entity_type, entity_id, direction, outgoing, incoming });
     },
   );
 
@@ -2819,7 +2814,7 @@ export function registerAllTools(
         ``,
         `_Total: ${total.toLocaleString("en-US")} rows across ${rows.length} tables_`,
       ].join("\n");
-      return { content: [{ type: "text", text: formatResponse(format, md, { tables: rows, total }) }] };
+      return toolSuccess(formatResponse(format, md, { tables: rows, total }), { tables: rows, total });
     },
   );
 
@@ -2849,7 +2844,7 @@ export function registerAllTools(
         `## Threat model`,
         ...manifest.threat_model.map((item) => `- ${item}`),
       ].join("\n");
-      return { content: [{ type: "text", text: formatResponse(format, md, manifest) }] };
+      return toolSuccess(formatResponse(format, md, manifest), manifest);
     },
   );
 }

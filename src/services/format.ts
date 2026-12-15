@@ -193,3 +193,70 @@ export function toolError(options: {
     structuredContent,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Success mirror of the TL-009 envelope: every success return now carries a
+// TIGHT structuredContent (ids / counts / status / next) alongside the full
+// readable content payload. Long strings, full text bodies, transcripts and
+// nested payload rows are never copied into structuredContent -- arrays are
+// summarised as {count, ids} so both-field clients do not pay ~2x per call.
+// ---------------------------------------------------------------------------
+
+export interface ToolSuccessEnvelope {
+  status: "ok";
+  [extra: string]: unknown;
+}
+
+function tightId(item: unknown): unknown {
+  if (typeof item === "string" || typeof item === "number") return item;
+  if (item && typeof item === "object") {
+    const r = item as Record<string, unknown>;
+    for (const k of ["id", "session_id", "path", "slug", "name", "symbol", "year", "title"]) {
+      const v = r[k];
+      if (typeof v === "string" && v.length <= 100) return v;
+      if (typeof v === "number") return v;
+    }
+  }
+  return undefined;
+}
+
+function tightObject(obj: Record<string, unknown>, depth: number): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (WIRE_STRIPPED_KEYS.has(k)) continue;
+    if (v === null || typeof v === "number" || typeof v === "boolean") { out[k] = v; continue; }
+    if (typeof v === "string") { if (v.length <= 100) out[k] = v; continue; }
+    if (Array.isArray(v)) {
+      const ids = v.map(tightId).filter((x) => x !== undefined).slice(0, 20);
+      out[k] = ids.length ? { count: v.length, ids } : { count: v.length };
+      continue;
+    }
+    if (typeof v === "object" && depth < 1) {
+      const sub = tightObject(v as Record<string, unknown>, depth + 1);
+      if (Object.keys(sub).length) out[k] = sub;
+    }
+  }
+  return out;
+}
+
+export function tightStructured(data: unknown): ToolSuccessEnvelope {
+  if (Array.isArray(data)) {
+    const ids = data.map(tightId).filter((x) => x !== undefined).slice(0, 20);
+    return { status: "ok", count: data.length, ...(ids.length ? { ids } : {}) };
+  }
+  if (data && typeof data === "object") {
+    return { status: "ok", ...tightObject(data as Record<string, unknown>, 0) };
+  }
+  if (typeof data === "number" || typeof data === "boolean") return { status: "ok", value: data };
+  return { status: "ok" };
+}
+
+export function toolSuccess(
+  text: string,
+  data: unknown,
+): { content: [{ type: "text"; text: string }]; structuredContent: ToolSuccessEnvelope } {
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: tightStructured(data),
+  };
+}
