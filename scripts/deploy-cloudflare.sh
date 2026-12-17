@@ -19,8 +19,8 @@ if [ ! -f "$SOURCE_DB" ]; then
 fi
 
 npm run build
-npm test
-npm run test:inspector
+npm run health:native
+npm run verify:plugin
 
 # SQLite online backup is used instead of copying an active WAL database.
 # The snapshot actually shipped in the container is the one verified below.

@@ -25,11 +25,12 @@
     "ingest:swiftbook": "tsx src/ingest/run.ts --source swiftbook",
     "ingest:appstore": "tsx src/ingest/run.ts --source appstore",
     "ingest:all": "tsx src/ingest/run.ts --source all",
-    "smoke": "tsx tests/smoke.ts",
+    "smoke": "tsx scripts/verify-public-mcp.ts",
     "health:native": "node -e \"require('better-sqlite3'); console.log('better-sqlite3 native addon OK')\"",
-    "eval": "tsx tests/eval.ts",
+    "eval": "node scripts/quality-holdout.mjs",
     "verify:corpus": "tsx scripts/verify-corpus.ts",
-    "plugin:zip": "node scripts/build-wwdc-openai-plugin.mjs"
+    "plugin:zip": "node scripts/build-wwdc-openai-plugin.mjs",
+    "verify:plugin": "node scripts/validate-wwdc-openai-plugin.mjs"
   },
   "files": [
     "dist",
