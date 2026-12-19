@@ -47,6 +47,29 @@ const counts: Record<string, number> = {};
 for (const table of CORPUS_CONTENT_TABLES) {
   counts[table] = Number((db.prepare("select count(*) n from " + table).get() as {n: number}).n);
 }
+// TL-202: an advertised browse dimension must never ship empty again —
+// the b1e4e8be corpus passed every check above with topics/platforms/
+// speakers empty on all 1,426 sessions. Floors are derived from the
+// source's actual coverage, measured 2026-12-19 across all seven year
+// index pages (1,426 session cards — the corpus's own session set):
+// topics present on 100.00% of cards, platforms on 94.46%. The floors
+// sit below the source so genuine source gaps pass while an extraction
+// regression fails verification. (Speakers carry no floor: Apple's
+// session source publishes no presenter metadata — 0% coverage — so
+// the speakers dimension is policed by the tools' disclosure leg, not
+// by a population floor.)
+const dim = db.prepare(
+  `SELECT COUNT(*) AS total,
+     SUM(CASE WHEN topics IS NOT NULL AND topics NOT IN ('[]', '') THEN 1 ELSE 0 END) AS topics,
+     SUM(CASE WHEN platforms IS NOT NULL AND platforms NOT IN ('[]', '') THEN 1 ELSE 0 END) AS platforms
+   FROM sessions`,
+).get() as { total: number; topics: number | null; platforms: number | null };
+if (dim.total > 0) {
+  const topicsShare = (dim.topics ?? 0) / dim.total;
+  const platformsShare = (dim.platforms ?? 0) / dim.total;
+  if (topicsShare < 0.98) throw new Error(`topics dimension underpopulated: ${dim.topics}/${dim.total} sessions carry topics (source coverage 100%, floor 98%)`);
+  if (platformsShare < 0.90) throw new Error(`platforms dimension underpopulated: ${dim.platforms}/${dim.total} sessions carry platforms (source coverage 94.46%, floor 90%)`);
+}
 db.close();
 const hash = createHash("sha256").update(fs.readFileSync(path)).digest("hex");
 console.log(JSON.stringify({ok:true,path,sha256:hash,corpusVersion:stamp.version,ingestedAt:stamp.ingestedAt,ingestSource:stamp.ingestSource,counts,years,statuses},null,2));

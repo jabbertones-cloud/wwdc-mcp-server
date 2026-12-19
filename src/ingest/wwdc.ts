@@ -20,6 +20,36 @@ interface DiscoveredSession {
   year: number;
   sessionNumber: string;
   url: string;
+  /** Topic display names from the index card's filter metadata (TL-202). */
+  topics?: string[];
+  /** Platform display names from the index card's filter metadata (TL-202). */
+  platforms?: string[];
+}
+
+/**
+ * The year index page is the only place Apple publishes per-session topic /
+ * platform metadata: each session card carries a hidden
+ * `span.vc-card__keywords` whose `data-filter-topics` (pipe-separated topic
+ * display names) and `data-filter-platform` (pipe-separated platform slugs)
+ * attributes power Apple's own filter UI. The session detail pages carry
+ * none of the metadata arrays on current layouts — the detail-page CSS
+ * selectors in parseSessionPage match zero elements, which is how the
+ * shipped corpus reached 1,426 sessions with every dimension empty
+ * (TL-202). Measured source coverage, 2026-12-19, all seven year indexes:
+ * 1,426 cards, topics present on 100.00%, platforms on 94.46%.
+ */
+const PLATFORM_DISPLAY: Record<string, string> = {
+  ios: "iOS",
+  ipados: "iPadOS",
+  macos: "macOS",
+  tvos: "tvOS",
+  visionos: "visionOS",
+  watchos: "watchOS",
+};
+
+function splitFilterList(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  return raw.split("|").map((x) => x.trim()).filter(Boolean);
 }
 
 /** Discover session URLs for a given year from the /videos/wwdc{year}/ index page. */
@@ -39,8 +69,24 @@ export async function discoverSessionsForYear(year: number): Promise<DiscoveredS
     if (y !== year) return;
     const canonical = `${APPLE_BASE}/videos/play/wwdc${y}/${session}/`;
     const id = `wwdc${y}-${session}`;
-    if (!found.has(id)) {
-      found.set(id, { year: y, sessionNumber: session, url: canonical });
+
+    // TL-202: harvest the card's filter metadata while the index page is
+    // already in hand. The keywords span lives inside the card anchor.
+    const kw = (el as unknown as Pick<Element, "querySelector">).querySelector?.(
+      "span.vc-card__keywords, [data-filter-topics]",
+    );
+    const topics = splitFilterList(kw?.getAttribute("data-filter-topics"));
+    const platforms = splitFilterList(kw?.getAttribute("data-filter-platform"))
+      .map((slug) => PLATFORM_DISPLAY[slug.toLowerCase()] ?? slug);
+
+    const existing = found.get(id);
+    if (!existing) {
+      found.set(id, { year: y, sessionNumber: session, url: canonical, topics, platforms });
+    } else {
+      // A session can be linked more than once on the page; keep whichever
+      // card actually carried metadata.
+      if (!existing.topics?.length && topics.length) existing.topics = topics;
+      if (!existing.platforms?.length && platforms.length) existing.platforms = platforms;
     }
   });
   return [...found.values()];
@@ -71,7 +117,10 @@ export function parseSessionPage(
     doc.querySelector(".video-description, .supplement.details .description, .description")?.textContent?.trim() ||
     "";
 
-  // Topics / tags
+  // Topics / tags. TL-202: the detail page no longer carries these arrays
+  // (the selectors below match zero elements on current layouts); the
+  // populated source is the index card metadata harvested at discovery
+  // time (info.topics / info.platforms), merged in as the primary source.
   const topics = new Set<string>();
   doc.querySelectorAll(".details-content .topic, .video-details .metadata .tag, .supplement.details .topic").forEach((el) => {
     const t = (el.textContent ?? "").trim();
@@ -80,12 +129,14 @@ export function parseSessionPage(
   // Meta keywords fallback
   const kw = doc.querySelector("meta[name='keywords']")?.getAttribute("content") ?? "";
   kw.split(/,/).map((x) => x.trim()).filter(Boolean).forEach((t) => topics.add(t));
+  for (const t of info.topics ?? []) topics.add(t);
 
   const platforms = new Set<string>();
   doc.querySelectorAll(".video-details .platforms li, .supplement.details .platform").forEach((el) => {
     const p = (el.textContent ?? "").trim();
     if (p) platforms.add(p);
   });
+  for (const p of info.platforms ?? []) platforms.add(p);
 
   // Speakers
   const speakers = new Set<string>();

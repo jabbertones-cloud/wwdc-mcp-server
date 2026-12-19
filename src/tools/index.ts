@@ -848,6 +848,30 @@ function auditSourceCoverage(db: DatabaseType) {
   };
 }
 
+/**
+ * TL-202: per-dimension population of the sessions table. A browse face
+ * whose dimension is entirely unpopulated must say so on its face — an
+ * empty result rendered as a real ranking ("# Topics (top 0)") claims the
+ * sessions have no topics, when the truth is the corpus never carried the
+ * metadata. Same honesty rule as TL-194's deprecation states and the
+ * TL-005/TL-020 disclosure vocabulary.
+ */
+function sessionDimensionCoverage(db: DatabaseType) {
+  const row = db.prepare(
+    `SELECT COUNT(*) AS total,
+       SUM(CASE WHEN topics IS NOT NULL AND topics NOT IN ('[]', '') THEN 1 ELSE 0 END) AS topics,
+       SUM(CASE WHEN platforms IS NOT NULL AND platforms NOT IN ('[]', '') THEN 1 ELSE 0 END) AS platforms,
+       SUM(CASE WHEN speakers IS NOT NULL AND speakers NOT IN ('[]', '') THEN 1 ELSE 0 END) AS speakers
+     FROM sessions`,
+  ).get() as { total: number; topics: number | null; platforms: number | null; speakers: number | null };
+  return {
+    total: row.total,
+    topics: row.topics ?? 0,
+    platforms: row.platforms ?? 0,
+    speakers: row.speakers ?? 0,
+  };
+}
+
 function pickTopSearchHits(
   searches: Array<{ query: string; hits: SearchHitWithJudgment[] }>,
   limit: number,
@@ -1178,6 +1202,15 @@ export function registerAllTools(
     },
     async ({ limit, format }) => {
       const rows = listTopics(db).slice(0, limit);
+      if (rows.length === 0) {
+        // TL-202 honesty leg: an unpopulated dimension discloses itself;
+        // "(top 0)" must never render as if it were a real ranking.
+        const coverage = sessionDimensionCoverage(db);
+        if (coverage.total > 0 && coverage.topics === 0) {
+          const md = `# Topics (top 0)\n\nTopic data is not populated in this corpus: all ${coverage.total} indexed sessions carry empty topic metadata, so this list is empty because the dimension is unpopulated — not because the sessions have no topics. Rebuild the corpus with \`npm run ingest:wwdc\` to populate topic metadata.`;
+          return toolSuccess(formatResponse(format, md, { topics: rows, dimension_unpopulated: "topics" }), { topics: rows, dimension_unpopulated: "topics" });
+        }
+      }
       const md = `# Topics (top ${rows.length})\n\n${rows.map((r) => `- ${r.topic} — ${r.count}`).join("\n")}`;
       return toolSuccess(formatResponse(format, md, { topics: rows }), { topics: rows });
     },
@@ -2163,6 +2196,12 @@ export function registerAllTools(
       const { years } = result as { years: Record<number, Array<{ topic: string; count: number }>> };
       const yearKeys = Object.keys(years).map(Number).sort((a, b) => a - b);
       if (yearKeys.length === 0) {
+        // TL-202 honesty leg: sessions can exist while the topic dimension
+        // is entirely unpopulated — say which one it is.
+        const coverage = sessionDimensionCoverage(db);
+        if (coverage.total > 0 && coverage.topics === 0) {
+          return toolSuccess(`Topic data is not populated in this corpus: all ${coverage.total} indexed sessions carry empty topic metadata, so no per-year topic table can be built. Rebuild the corpus with \`npm run ingest:wwdc\` to populate topic metadata.`, { count: 0, dimension_unpopulated: "topics" });
+        }
         return toolSuccess("No session data found. Run `npm run ingest:wwdc` to populate the index.", { count: 0 });
       }
       // Collect all topics across years
@@ -2284,6 +2323,14 @@ export function registerAllTools(
     async ({ speaker, year, limit, format }) => {
       const hits = findSessionsBySpeaker(db, speaker, year, limit);
       if (hits.length === 0) {
+        // TL-202 honesty leg: when the speakers dimension is entirely
+        // unpopulated, a zero-hit answer must disclose that — otherwise it
+        // reads as "this person never presented" when the corpus simply
+        // carries no speaker metadata for anyone.
+        const coverage = sessionDimensionCoverage(db);
+        if (coverage.total > 0 && coverage.speakers === 0) {
+          return toolSuccess(`No sessions found for speaker matching '${sanitizeEcho(speaker)}'${year ? ` in WWDC ${year}` : ""}. Speaker data is not populated in this corpus: no indexed session carries speaker metadata, so speaker search cannot match anyone in this corpus version.`, { count: 0, dimension_unpopulated: "speakers" });
+        }
         return toolSuccess(`No sessions found for speaker matching '${sanitizeEcho(speaker)}'${year ? ` in WWDC ${year}` : ""}.`, { count: 0 });
       }
       // Group by year
