@@ -65,11 +65,17 @@ import {
 import { httpGet, HttpError, type HttpAttemptInfo } from "../services/http.js";
 import { APPLE_DOCS_BASE, APPLE_DOCS_JSON } from "../constants.js";
 import { formatResponse, truncate, toolError, sanitizeEcho, toolSuccess } from "../services/format.js";
-import { semanticSearch, checkEmbeddings, checkEmbeddingsState, type EmbeddingsState } from "../services/embeddings.js";
+import { semanticSearch, checkEmbeddings, checkEmbeddingsState, countEmbeddings, type EmbeddingsState } from "../services/embeddings.js";
 import { getLatestCorpusVersion } from "../db/corpus.js";
 import { DB_PATH, DEFAULT_LIMIT, MAX_LIMIT, MAX_QUERY_CHARS, MAX_QUERY_TOKENS } from "../constants.js";
 import { getSecurityManifest, scanUntrustedText } from "../security/manifest.js";
 
+// TL-209: decisive budget for the embeddings verdict when the index
+// carries embeddings — a local model load from a warm disk cache takes
+// seconds, so 90s (the TL-092 warm-leg polling horizon) separates
+// "still loading" from a terminal state with a wide margin, while
+// staying bounded per the TL-005 contract.
+const EMBEDDINGS_READY_BUDGET_MS = 90_000;
 const formatArg = z.enum(["markdown", "json"]).default("markdown").describe("Response format");
 const limitArg = z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT);
 const offsetArg = z.number().int().min(0).default(0);
@@ -1071,20 +1077,44 @@ export function registerAllTools(
       // search falls back to FTS-only while the model is still loading.
       const ingestStatus = listIngestStatus(db);
       const embedTimeoutMs = Number(process.env.WWDC_EMBED_TIMEOUT_MS ?? 3000);
+      const probeMs = Number.isFinite(embedTimeoutMs) ? embedTimeoutMs : 3000;
       // TL-092: tri-state probe. "loading" (bounded probe timed out while
       // init still in-flight) must not render the "unavailable" caveat —
       // the cold-call and warm-call wire text would otherwise differ by
       // process age alone. <=1 hit skips the probe entirely (unchanged:
       // nothing to rerank, "unavailable" state preserved as before).
+      // TL-209: when the index actually carries embeddings for the
+      // requested kinds, the rerank decision must not ride on that probe
+      // race — a fresh process whose model is still loading inside the
+      // probe bound answers in FTS order while a warm process reranks,
+      // so identical args returned different hit lists across sessions
+      // (probe gap NONDETERMINISTIC_SAME_INPUT). On an indexed corpus
+      // the search therefore waits for the terminal embeddings state
+      // inside a decisive budget: "available" / "unavailable" are then
+      // functions of the index and the environment, not of call timing
+      // (TL-006). The TL-005 probe bound still governs the
+      // no-embeddings path unchanged — with zero stored vectors the
+      // rerank is a no-op, so no wait is owed and the TL-092 disclosure
+      // behaviour is preserved exactly. If the decisive budget ever
+      // expires with init still in flight, the state stays honestly
+      // "loading" and FTS order stands for that call.
+      const embeddingsIndexed = hits.length > 1 && countEmbeddings(db, kinds.map((k) => k)) > 0;
       const embeddingsState: EmbeddingsState = hits.length > 1
-        ? await checkEmbeddingsState(Number.isFinite(embedTimeoutMs) ? embedTimeoutMs : 3000)
+        ? await checkEmbeddingsState(embeddingsIndexed ? Math.max(probeMs, EMBEDDINGS_READY_BUDGET_MS) : probeMs)
         : "unavailable";
       const embeddingsOn = embeddingsState === "available";
       if (embeddingsOn && hits.length > 1) {
         try {
           const vecHits = await semanticSearch(db, query, kinds.map((k) => k), Math.max(limit * 2, 20));
           const scoreMap = new Map(vecHits.map((v) => [`${v.kind}:${v.docId.split(":")[1] ?? v.docId}`, v.score]));
-          hits.sort((a, b) => (scoreMap.get(`${b.kind}:${b.id}`) ?? 0) - (scoreMap.get(`${a.kind}:${a.id}`) ?? 0));
+          // TL-209: total order — vector score desc, then the hit's
+          // incoming FTS position (itself a total order after the
+          // queries.ts tie-breaks), so tied scores can never reorder
+          // across runs.
+          const decorated = hits.map((h, i) => ({ h, i }));
+          decorated.sort((x, y) =>
+            ((scoreMap.get(`${y.h.kind}:${y.h.id}`) ?? 0) - (scoreMap.get(`${x.h.kind}:${x.h.id}`) ?? 0)) || (x.i - y.i));
+          hits = decorated.map((d) => d.h);
         } catch { /* fallback to FTS only */ }
       }
 

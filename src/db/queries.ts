@@ -535,7 +535,7 @@ export function searchSessionsFts(
              0 AS score
       FROM sessions s
       ${filterSql}
-      ORDER BY s.year DESC, s.session_number LIMIT ? OFFSET ?
+      ORDER BY s.year DESC, s.session_number, s.id LIMIT ? OFFSET ?
     `).all(...params.slice(1), limit, offset) as any[];
     return {
       total,
@@ -565,7 +565,7 @@ export function searchSessionsFts(
            bm25(sessions_fts, 0, 10.0, 5.0, 1.0, 1.0) AS score
     FROM sessions_fts JOIN sessions s ON s.rowid = sessions_fts.rowid
     WHERE sessions_fts MATCH ? ${filterSql}
-    ORDER BY score LIMIT ? OFFSET ?
+    ORDER BY score, s.id LIMIT ? OFFSET ?
   `).all(...params, limit, offset) as any[];
   return {
     total,
@@ -597,7 +597,7 @@ export function searchTutorialsFts(
            bm25(tutorials_fts, 0, 10.0, 5.0, 1.0) AS score
     FROM tutorials_fts JOIN tutorials t ON t.rowid = tutorials_fts.rowid
     WHERE tutorials_fts MATCH ?
-    ORDER BY score LIMIT ? OFFSET ?
+    ORDER BY score, t.id LIMIT ? OFFSET ?
   `).all(query, limit, offset) as any[];
   return {
     total,
@@ -627,7 +627,7 @@ export function searchHigFts(
            bm25(hig_fts, 0, 10.0, 5.0, 1.0) AS score
     FROM hig_fts JOIN hig_entries h ON h.rowid = hig_fts.rowid
     WHERE hig_fts MATCH ?
-    ORDER BY score LIMIT ? OFFSET ?
+    ORDER BY score, h.id LIMIT ? OFFSET ?
   `).all(query, limit, offset) as any[];
   return {
     total,
@@ -657,7 +657,7 @@ export function searchEvolutionFts(
            bm25(evolution_fts, 0, 10.0, 1.0, 5.0) AS score
     FROM evolution_fts JOIN evolution e ON e.rowid = evolution_fts.rowid
     WHERE evolution_fts MATCH ?
-    ORDER BY score LIMIT ? OFFSET ?
+    ORDER BY score, e.id LIMIT ? OFFSET ?
   `).all(query, limit, offset) as any[];
   return {
     total,
@@ -710,7 +710,7 @@ export function searchAppleDocsFts(
            bm25(apple_docs_fts, 0, 10.0, 5.0, 1.0, 1.0, 1.0) AS score
     FROM apple_docs_fts JOIN apple_docs d ON d.rowid = apple_docs_fts.rowid
     WHERE apple_docs_fts MATCH ?
-    ORDER BY score LIMIT ? OFFSET ?
+    ORDER BY score, d.id LIMIT ? OFFSET ?
   `).all(query, limit, offset) as any[];
   return {
     total,

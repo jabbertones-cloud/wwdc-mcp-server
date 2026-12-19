@@ -89,6 +89,25 @@ export function resetEmbeddingStatus(): void {
   embeddingService.reset();
 }
 
+/**
+ * How many embedding rows the index carries (optionally per kind).
+ * A pure function of index state (TL-006): callers use it to decide
+ * whether semantic rerank can change a result list at all — with zero
+ * stored vectors the rerank sort is a no-op, so no probe (and no wait)
+ * is owed. Missing-table-safe: an index predating the embeddings table
+ * reads as zero.
+ */
+export function countEmbeddings(db: DatabaseType, kinds?: string[]): number {
+  try {
+    const row = (kinds && kinds.length
+      ? db.prepare(`SELECT COUNT(*) AS c FROM embeddings WHERE kind IN (${kinds.map(() => "?").join(",")})`).get(...kinds)
+      : db.prepare(`SELECT COUNT(*) AS c FROM embeddings`).get()) as any;
+    return Number(row?.c ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
 export function storeEmbedding(
   db: DatabaseType,
   docId: string,
