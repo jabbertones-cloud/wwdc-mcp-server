@@ -62,8 +62,8 @@ import {
   getCrossReferences,
   getIndexCounts,
 } from "../db/queries.js";
-import { httpGet, HttpError } from "../services/http.js";
-import { APPLE_DOCS_BASE } from "../constants.js";
+import { httpGet, HttpError, type HttpAttemptInfo } from "../services/http.js";
+import { APPLE_DOCS_BASE, APPLE_DOCS_JSON } from "../constants.js";
 import { formatResponse, truncate, toolError, sanitizeEcho, toolSuccess } from "../services/format.js";
 import { semanticSearch, checkEmbeddings, checkEmbeddingsState, type EmbeddingsState } from "../services/embeddings.js";
 import { getLatestCorpusVersion } from "../db/corpus.js";
@@ -1364,7 +1364,7 @@ export function registerAllTools(
     "apple_doc_lookup",
     {
       title: "Lookup an Apple developer doc",
-      description: "Fetch an Apple /documentation JSON node by path (e.g. 'swiftui/view', 'foundationmodels/languagemodel'). Returns live data (no cache). Use only when you need live, uncached data for a known path. Otherwise skip this and use apple_doc_get, which serves the same page from the local index; to find a path use wwdc_search first.",
+      description: "Fetch an Apple /documentation JSON node by path (e.g. 'swiftui/view', 'foundationmodels/languagemodel'). Returns live data (no cache). Use only when you need live, uncached data for a known path. Otherwise skip this and use apple_doc_get, which serves the same page from the local index; to find a path use wwdc_search first. If the live fetch fails, the result falls back to the local index and is marked indexed on its face (TL-211); a failure with no indexed copy returns a classified upstream cause.",
       inputSchema: {
         path: z.string().min(1).describe("Framework path or Apple documentation URL, e.g. `swiftui/view` or `https://developer.apple.com/documentation/swiftui/view`."),
         format: formatArg,
@@ -1377,8 +1377,34 @@ export function registerAllTools(
         return toolError({ tool: "apple_doc_lookup", error: "invalid_doc_path", status: "invalid_input", message: sanitizeEcho(normalized.error ?? "Invalid documentation path.") });
       }
       const clean = normalized.clean;
-      const jsonUrl = `https://developer.apple.com/tutorials/data/documentation/${clean}.json`;
+      // TL-211 test seam: WWDC_MCP_APPLE_DOCS_JSON_BASE points the live fetch
+      // at a hermetic upstream double in TestLabs. Unset in production, where
+      // the base is Apple's real DocC JSON endpoint (APPLE_DOCS_JSON).
+      const jsonUrl = `${process.env.WWDC_MCP_APPLE_DOCS_JSON_BASE ?? APPLE_DOCS_JSON}/${clean}.json`;
       const htmlUrl = `${APPLE_DOCS_BASE}/${clean}`;
+      // TL-211: per-attempt observability. Before this, two stacked 15s
+      // attempts landed in one generic catch and a no-response timeout was
+      // indistinguishable from a slow 5xx/429 (the open fork in the D6
+      // diagnosis). Every attempt is now logged server-side with its class,
+      // status/code and elapsed, and the final attempt's class drives the
+      // client-facing cause and the indexed fallback.
+      const attempts: HttpAttemptInfo[] = [];
+      const startedAt = Date.now();
+      const onAttempt = (info: HttpAttemptInfo): void => {
+        attempts.push(info);
+        console.error(`[apple_doc_lookup] attempt ${info.attempt}: outcome=${info.outcome}${info.status !== undefined ? ` status=${info.status}` : ""}${info.code ? ` code=${info.code}` : ""} elapsed_ms=${info.elapsedMs} path=${clean}`);
+      };
+      const classify = (info: HttpAttemptInfo | undefined): { cause: string; causeText: string } => {
+        if (info?.status !== undefined) {
+          return info.status >= 500 || info.status === 429
+            ? { cause: "upstream_5xx", causeText: `upstream returned HTTP ${info.status} on every attempt` }
+            : { cause: "upstream_http_error", causeText: `upstream returned HTTP ${info.status}` };
+        }
+        if (info?.code === "ECONNABORTED" || info?.code === "ETIMEDOUT") {
+          return { cause: "upstream_timeout", causeText: "upstream timed out with no response" };
+        }
+        return { cause: "upstream_unreachable", causeText: "upstream could not be reached" };
+      };
       try {
         // TL-157: interactive lookup gets a bounded budget — 2 attempts x
         // 15s + backoff ~= 30.3s worst case. The shared httpGet default
@@ -1386,7 +1412,7 @@ export function registerAllTools(
         // timeout, so a stalled upstream timed the CLIENT out first.
         // (15s/attempt: a normal fabricated-path 404 via the egress proxy
         // measures ~7.5s and varies — 10s proved too thin in retest.)
-        const { data, status } = await httpGet<{ metadata?: { title?: string; role?: string }; abstract?: Array<{ text: string }> }>(jsonUrl, { timeout: 15_000, retries: 1 });
+        const { data, status } = await httpGet<{ metadata?: { title?: string; role?: string }; abstract?: Array<{ text: string }> }>(jsonUrl, { timeout: 15_000, retries: 1, onAttempt });
         // NOTE (TL-049): httpGet only resolves on 2xx (4xx/5xx throw
         // HttpError), so a `status >= 400` check here would be dead
         // contract text — `!data` is the live guard.
@@ -1396,7 +1422,8 @@ export function registerAllTools(
         const title = data.metadata?.title ?? clean;
         const abstract = (data.abstract ?? []).map((a) => a.text).join("");
         const md = `# ${title}\n\n${abstract}\n\n${htmlUrl}`;
-        return toolSuccess(formatResponse(format, md, { title, abstract, url: htmlUrl, raw: data }), { title, abstract, url: htmlUrl, raw: data });
+        const payload = { title, abstract, url: htmlUrl, source: "live", raw: data };
+        return toolSuccess(formatResponse(format, md, payload), payload);
       } catch (e: any) {
         if (e instanceof HttpError && e.status >= 400 && e.status < 500) {
           // httpGet throws HttpError on any 4xx, so the >=400 branch above is
@@ -1404,9 +1431,21 @@ export function registerAllTools(
           // generic network failure instead of "no such doc".
           return toolError({ tool: "apple_doc_lookup", error: "apple_docs_upstream_error", status: "upstream_failure", retryable: false, message: `apple docs: HTTP ${e.status} for ${sanitizeEcho(jsonUrl, 160)} — no documentation at that path.`, hint: `Try the path without trailing segments. Browser URL: ${htmlUrl}` });
         }
-        // TL-009: network/upstream failure — generic client message, detail to stderr only.
-        console.error(`[apple_doc_lookup] upstream request failed: ${e?.message ?? String(e)}`);
-        return toolError({ tool: "apple_doc_lookup", error: "apple_docs_request_failed", status: "upstream_failure", retryable: true, message: "apple docs: request failed before a usable response was received." });
+        const { cause, causeText } = classify(attempts[attempts.length - 1]);
+        const elapsedMs = Date.now() - startedAt;
+        // TL-009: raw upstream detail stays on stderr; the client gets the
+        // classified cause class, never the raw upstream message.
+        console.error(`[apple_doc_lookup] upstream request failed: cause=${cause} attempts=${attempts.length} elapsed_ms=${elapsedMs}: ${e?.message ?? String(e)}`);
+        // TL-211 indexed fallback: serve the page from the local index via
+        // the same getAppleDoc machinery apple_doc_get uses, marked indexed
+        // on its face — never presented as live.
+        const doc = getAppleDoc(db, clean.toLowerCase());
+        if (doc) {
+          const md = `> **Indexed copy — not live.** The live fetch failed (${causeText}). This page is served from the local index, the same copy apple_doc_get returns.\n\n# ${doc.title}\n\n${doc.abstract}\n\n**Path:** ${doc.id}\n**Modules:** ${doc.modules.join(", ") || "none"}\n**Platforms:** ${doc.platforms.join(", ") || "none"}\n**Role:** ${doc.role ?? "unknown"}${doc.symbolKind ? `\n**Symbol kind:** ${doc.symbolKind}` : ""}\n\n${truncate(doc.body, 10_000)}\n\n${doc.url}`;
+          const payload = { title: doc.title, abstract: doc.abstract, url: doc.url, source: "indexed", upstream_cause: cause, attempts: attempts.length };
+          return toolSuccess(formatResponse(format, md, payload), payload);
+        }
+        return toolError({ tool: "apple_doc_lookup", error: `apple_docs_${cause}`, status: "upstream_failure", retryable: true, message: `apple docs: ${causeText} after ${attempts.length} attempt(s) in ${elapsedMs}ms, and no indexed copy of this path exists.`, hint: `Use apple_doc_get for indexed pages, or try the path without trailing segments. Browser URL: ${htmlUrl}`, fields: { cause, attempts: attempts.length, elapsed_ms: elapsedMs } });
       }
     },
   );
