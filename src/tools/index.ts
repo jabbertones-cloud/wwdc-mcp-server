@@ -75,7 +75,15 @@ import { getSecurityManifest, scanUntrustedText } from "../security/manifest.js"
 // seconds, so 90s (the TL-092 warm-leg polling horizon) separates
 // "still loading" from a terminal state with a wide margin, while
 // staying bounded per the TL-005 contract.
-const EMBEDDINGS_READY_BUDGET_MS = 90_000;
+// TL-213: capped at 45s (was 90s). A 90s decisive wait exceeds the MCP
+// SDK's 60s default client timeout, so a real client would time out
+// before the tool answers — the TL-157 defect shape (a product bound
+// larger than the clients that exercise it). 45s stays under the 60s
+// client default and under the TestLabs probe's wwdc_search trial
+// budget (50s, pinned by regressions/probe-wwdc-search-budgets.mjs);
+// if the budget expires with init still in flight, the state stays
+// honestly "loading" and FTS order stands for that call.
+const EMBEDDINGS_READY_BUDGET_MS = 45_000;
 const formatArg = z.enum(["markdown", "json"]).default("markdown").describe("Response format");
 const limitArg = z.number().int().min(1).max(MAX_LIMIT).default(DEFAULT_LIMIT);
 const offsetArg = z.number().int().min(0).default(0);
