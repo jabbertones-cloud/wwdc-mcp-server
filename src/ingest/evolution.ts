@@ -95,7 +95,7 @@ export async function ingestEvolution(
   await Promise.all(toProcess.map((f) => gate(async () => {
     try {
       const rawUrl = f.download_url ?? `${SWIFT_EVOLUTION_PROPOSALS}/${f.name}`;
-      const { data } = await httpGet<string>(rawUrl, { transformResponse: (x) => x });
+      const { data } = await httpGet<string>(rawUrl, { transformResponse: (x) => x, timeout: 60_000, retries: 3 });
       const md = typeof data === "string" ? data : String(data);
       const proposal = parseProposal(md, f.name);
       if (!proposal) { errors++; return; }
