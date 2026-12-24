@@ -47,14 +47,28 @@ for(const [name,root] of worktrees){
 for(const [label] of jobs){console.log('CASE',label);for(const [name] of worktrees)console.log(name,JSON.stringify(report.results[name][label]).slice(0,1300))}
 const base=report.results.baseline, candidate=report.results.candidate;
 const failures=[];
-if(base['iPhone keyboard bug'].readiness!=='ready_for_code_review') failures.push('baseline did not reproduce false readiness');
+// Historical fix experiments must reproduce the old defect; current-main
+// regression runs instead require non-regression against a fixed baseline.
+const historical=process.env.WWDC_REQUIRE_HISTORICAL_REPRO==='1';
+const reproduced=base['iPhone keyboard bug'].readiness==='ready_for_code_review';
+if(historical && !reproduced) failures.push('baseline did not reproduce false readiness');
+for(const label of ['iPhone keyboard bug','macOS status-item bug']){
+  if(candidate[label].readiness==='ready_for_code_review' || candidate[label].band==='high')
+    failures.push(label+' overclaims review readiness');
+}
+for(const [label] of jobs){
+  if(base[label].error || candidate[label].error) failures.push(label+' tool error');
+  if(!candidate[label].readiness || !candidate[label].band) failures.push(label+' missing judgment');
+}
 if(candidate['iPhone keyboard bug'].readiness==='ready_for_code_review' || candidate['iPhone keyboard bug'].band==='high') failures.push('iPhone bug still overclaims review readiness');
 if(candidate['iPhone keyboard bug'].sources?.some(row=>/mac app|appkit|watchos/i.test(row.title))) failures.push('wrong-platform audit source');
 if(candidate['NavigationStack exact (2026)'].total!==0) failures.push('exact symbol query broadened into unrelated session results');
 if(!candidate['NavigationStack exact (2025)'].sources?.some(row=>row.id==='wwdc2025-275')) failures.push('known exact API citation lost');
 if(candidate['Search keyboard dismissal'].sources?.[0]?.id!=='wwdc2026-292') failures.push('known keyboard dismissal evidence lost');
 if(candidate['Typo query'].total!==0) failures.push('typo query must not fabricate matches');
-report.verdict={pass:failures.length===0,failures};
+if(candidate['Nonexistent symbol'].total!==0) failures.push('nonexistent API must not fabricate matches');
+if(!candidate['Broad SwiftUI query'].sources?.length) failures.push('broad SwiftUI query lost useful sources');
+report.verdict={pass:failures.length===0,failures,mode:historical?'historical_reproduction':'current_main_regression',historicalDefectReproduced:reproduced};
 const outfile=process.env.WWDC_HOLDOUT_REPORT??path.join(os.tmpdir(),`appdev-quality-benchmark-${process.pid}.json`);
 fs.writeFileSync(outfile,JSON.stringify(report,null,2));
 console.log('BENCHMARK_WRITTEN',outfile,'bytes',fs.statSync(outfile).size);
