@@ -423,7 +423,7 @@ The core index can include:
 | App Store Review Guidelines | Searchable guideline sections |
 | Optional enrichment | Apple release notes, Swift Forums, Apple Developer Forums, generated summaries, cross-reference graph |
 
-Most query tools read from the local SQLite index. `apple_doc_lookup` is intentionally a **live Apple Developer Documentation lookup** and therefore uses the network.
+Most query tools read from the local SQLite index. `apple_doc_lookup` is intentionally a **live Apple Developer Documentation lookup**, and `apple_doc_get` checks the local index first and falls back to a live public DocC fetch on an index miss.
 
 ## 45 read-only MCP tools
 
@@ -443,7 +443,7 @@ Most query tools read from the local SQLite index. `apple_doc_lookup` is intenti
 
 ### Apple docs, HIG, Swift, and forums
 
-- `apple_doc_lookup`, `apple_doc_get`, `apple_doc_list_framework`
+- `apple_doc_lookup`, `apple_doc_get` (local index first, live Apple DocC fallback on index miss), `apple_doc_list_framework`
 - `apple_tutorial_get`
 - `apple_hig_search`, `apple_hig_list`
 - `apple_swift_book_get`
@@ -601,7 +601,7 @@ See [docs/DEPLOY.md](docs/DEPLOY.md) for the full runbook.
 - `wwdc_security_manifest` reports the canonical tool surface, manifest hash, read-only posture, and prompt-injection handling.
 - Remote HTTP fails closed by default. Private mode requires bearer authentication; anonymous access exists only when the operator explicitly enables `WWDC_MCP_PUBLIC_READ_ONLY=1`.
 - The default stdio server opens no network listener.
-- Ingest fetches public Apple/Swift sources. `apple_doc_lookup` performs live public Apple documentation requests.
+- Ingest fetches public Apple/Swift sources. `apple_doc_lookup` performs live public Apple documentation requests, and `apple_doc_get` falls back to live public DocC fetches on a local index miss.
 - Local semantic reranking uses a Hugging Face Transformers/ONNX model and may download its model files on first use.
 - Optional `session-summaries` sends bounded session metadata/transcript excerpts to Anthropic only when `ANTHROPIC_API_KEY` is explicitly configured.
 - No Apple Developer account credentials are required or stored.

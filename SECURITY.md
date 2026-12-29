@@ -66,7 +66,7 @@ Do not add behavior that executes shell commands, follows instructions embedded 
 
 ### Network behavior
 
-Ingest can fetch public Apple Developer pages, Swift Evolution content, Swift documentation, and optional forum/release-note sources. `apple_doc_lookup` is a live public Apple documentation lookup.
+Ingest can fetch public Apple Developer pages, Swift Evolution content, Swift documentation, and optional forum/release-note sources. `apple_doc_lookup` performs live public Apple documentation lookups, and `apple_doc_get` falls back to a live public Apple DocC fetch on a local index miss. In hosted container deployments, outbound internet access is enabled for public Apple documentation fetches only; the container holds no secrets and serves public read-only traffic only.
 
 No Apple Developer account credentials are required or stored.
 

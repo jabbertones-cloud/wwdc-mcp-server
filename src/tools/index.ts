@@ -28,6 +28,7 @@ import {
   searchAppleDocsFts,
   getEvolution,
   getAppleDoc,
+  upsertAppleDoc,
   listIngestStatus,
   latestStateTimestamp,
   corpusCounts,
@@ -63,6 +64,7 @@ import {
   getIndexCounts,
 } from "../db/queries.js";
 import { httpGet, HttpError, type HttpAttemptInfo } from "../services/http.js";
+import { appleDocToPage } from "../ingest/docs.js";
 import { APPLE_DOCS_BASE, APPLE_DOCS_JSON } from "../constants.js";
 import { formatResponse, truncate, toolError, sanitizeEcho, toolSuccess } from "../services/format.js";
 import { semanticSearch, checkEmbeddings, checkEmbeddingsState, countEmbeddings, type EmbeddingsState } from "../services/embeddings.js";
@@ -1526,24 +1528,61 @@ export function registerAllTools(
     "apple_doc_get",
     {
       title: "Get indexed Apple documentation",
-      description: "Return an Apple Developer documentation page from the local index by normalized path, e.g. `swiftui/view`.",
+      description: "Return an Apple Developer documentation page by normalized path, e.g. `swiftui/view`. Checks the local index first and falls back to a live public Apple DocC fetch on an index miss.",
       inputSchema: {
         path: z.string().min(1).describe("Framework path or Apple documentation URL."),
         include_raw: z.boolean().default(false),
         body_chars: z.number().int().min(500).max(25_000).default(10_000),
         format: formatArg,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async ({ path, include_raw, body_chars, format }) => {
       const normalized = documentationPathFromInput(path);
       if (normalized.error || !normalized.clean) {
         return toolError({ tool: "apple_doc_get", error: "invalid_doc_path", status: "invalid_input", message: sanitizeEcho(normalized.error ?? "Invalid documentation path.") });
       }
-      const doc = getAppleDoc(db, normalized.clean.toLowerCase());
-      if (!doc) return toolError({ tool: "apple_doc_get", error: "apple_doc_not_found", status: "not_found", message: `indexed Apple doc not found: ${sanitizeEcho(normalized.clean)}`, hint: "Run: npm run ingest:docs", fields: { path: sanitizeEcho(normalized.clean) } });
+      const cleanPath = normalized.clean.toLowerCase();
+      let doc = getAppleDoc(db, cleanPath);
+      if (!doc) {
+        // Same base-URL test seam as apple_doc_lookup (TL-211); unset in production.
+        const jsonUrl = `${process.env.WWDC_MCP_APPLE_DOCS_JSON_BASE ?? APPLE_DOCS_JSON}/${cleanPath}.json`;
+        let liveFailed = false;
+        try {
+          const { data } = await httpGet<Parameters<typeof appleDocToPage>[1]>(jsonUrl, { timeout: 10_000, retries: 1 });
+          if (data && typeof data === "object" && data.metadata) {
+            doc = appleDocToPage(cleanPath, data);
+            try {
+              upsertAppleDoc(db, doc);
+            } catch (cacheErr: any) {
+              console.error(`[apple_doc_get] best-effort cache upsert failed for ${cleanPath}: ${cacheErr?.message ?? String(cacheErr)}`);
+            }
+          }
+        } catch (e: any) {
+          if (e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429) {
+            // 4xx (excluding 429): doc genuinely does not exist upstream.
+          } else {
+            liveFailed = true;
+            console.error(`[apple_doc_get] live fallback failed for ${cleanPath}: ${e?.message ?? String(e)}`);
+          }
+        }
+        if (!doc) {
+          const hint = liveFailed
+            ? "Not in the local index, and the live Apple documentation check could not be completed. Retry later or run: npm run ingest:docs"
+            : "Run: npm run ingest:docs";
+          return toolError({
+            tool: "apple_doc_get",
+            error: "apple_doc_not_found",
+            status: "not_found",
+            message: `indexed Apple doc not found: ${sanitizeEcho(normalized.clean)}`,
+            hint,
+            fields: { path: sanitizeEcho(normalized.clean) },
+          });
+        }
+      }
       const md = `# ${doc.title}\n\n${doc.abstract}\n\n**Path:** ${doc.id}\n**Modules:** ${doc.modules.join(", ") || "none"}\n**Platforms:** ${doc.platforms.join(", ") || "none"}\n**Role:** ${doc.role ?? "unknown"}${doc.symbolKind ? `\n**Symbol kind:** ${doc.symbolKind}` : ""}\n\n${truncate(doc.body, body_chars)}\n\n${doc.url}`;
-      return toolSuccess(formatResponse(format, md, include_raw ? doc : { ...doc, rawJson: undefined }), include_raw ? doc : { ...doc, rawJson: undefined });
+      const payload = include_raw ? doc : { ...doc, rawJson: undefined };
+      return toolSuccess(formatResponse(format, md, payload), payload);
     },
   );
 
