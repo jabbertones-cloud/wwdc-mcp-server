@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed `apple_doc_lookup` and `apple_doc_get` production failures (Atlas analytics 2026-12-29): restored outbound container egress (`enableInternet: true` in `deploy/cloudflare/worker.js`) so the read-only doc tools can fetch public Apple DocC JSON at runtime (the container holds no secrets and serves public read-only traffic only), and added a bounded live Apple DocC fallback on local index misses in `apple_doc_get` (reusing `appleDocToPage`, best-effort `upsertAppleDoc` caching, and the `WWDC_MCP_APPLE_DOCS_JSON_BASE` test seam; `openWorldHint: true`).
 - Route optional `session-summaries` through Cloudflare Workers AI first, then OpenRouter `:free` models, then Anthropic. JSON output is fence-stripped, retried once, and capped at 50 sessions per run.
 
 ## v0.2.3 — 2026-11-04

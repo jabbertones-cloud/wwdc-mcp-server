@@ -18,7 +18,9 @@ export class WwdcContainer extends DurableObject {
 
     if (!container.running) {
       container.start({
-        enableInternet: false,
+        // The read-only doc tools fetch public Apple DocC JSON at runtime;
+        // the container holds no secrets and serves public read-only traffic only.
+        enableInternet: true,
         env: {
           WWDC_MCP_PUBLIC_READ_ONLY: "1",
           WWDC_MCP_HTTP_HOST: "0.0.0.0",
