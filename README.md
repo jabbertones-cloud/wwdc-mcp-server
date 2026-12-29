@@ -518,7 +518,7 @@ npm run ingest -- --source deprecation-backfill
 npm run ingest -- --source export-deprecation-qa
 ```
 
-`session-summaries` is the one optional enrichment lane that uses an external model API. It runs only when `ANTHROPIC_API_KEY` is set, sends bounded WWDC session metadata/transcript excerpts to Anthropic, and may incur API cost. Core ingest, search, audits, and local semantic reranking do not require that key.
+`session-summaries` is the one optional enrichment lane that uses an external model API. It tries Cloudflare Workers AI first (`CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID`), then OpenRouter `:free` models when `OPENROUTER_API_KEY` is set, then Anthropic when `ANTHROPIC_API_KEY` is set. Session data is public. The run is capped at 50 sessions. Core ingest, search, audits, and local semantic reranking do not require those keys.
 
 During WWDC week, re-run the WWDC ingest periodically to pick up newly published sessions.
 
@@ -603,7 +603,7 @@ See [docs/DEPLOY.md](docs/DEPLOY.md) for the full runbook.
 - The default stdio server opens no network listener.
 - Ingest fetches public Apple/Swift sources. `apple_doc_lookup` performs live public Apple documentation requests.
 - Local semantic reranking uses a Hugging Face Transformers/ONNX model and may download its model files on first use.
-- Optional `session-summaries` sends bounded session metadata/transcript excerpts to Anthropic only when `ANTHROPIC_API_KEY` is explicitly configured.
+- Optional `session-summaries` sends bounded session metadata/transcript excerpts to Workers AI first, then OpenRouter `:free` models, then Anthropic when those credentials are explicitly configured.
 - No Apple Developer account credentials are required or stored.
 
 For vulnerability reporting and deployment cautions, see [SECURITY.md](SECURITY.md).
