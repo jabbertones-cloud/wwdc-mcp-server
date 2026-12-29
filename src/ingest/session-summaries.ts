@@ -1,16 +1,21 @@
 /**
  * Session Summary Extraction — Task A
  *
- * Uses the Anthropic API (via axios, no SDK dependency) to generate structured
- * summaries for WWDC sessions that have transcripts but no summary yet.
+ * Generates structured summaries for WWDC sessions that have transcripts but
+ * no summary yet. Tries Cloudflare Workers AI first, then OpenRouter :free
+ * models, then Anthropic as the paid fallback.
  *
  * Register as: --source session-summaries
  * Default maxSessions=50 to prevent runaway costs.
  */
 
-import axios from "axios";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { recordIngest } from "../db/queries.js";
+import {
+  anySummaryProviderConfigured,
+  completeSummaryJson,
+  parseJsonObject,
+} from "./llm-route.js";
 
 const RATE_LIMIT_MS = 500;
 
@@ -42,19 +47,25 @@ export async function extractSessionSummaries(
 ): Promise<{ processed: number; skipped: number; errors: number }> {
   const {
     batchSize = 10,
-    maxSessions = 50,
+    maxSessions: maxSessionsOpt = 50,
     model = "claude-haiku-3-5-20241022",
     apiKey = process.env.ANTHROPIC_API_KEY,
   } = opts;
 
-  if (!apiKey) {
+  const maxSessions = Math.min(Math.max(maxSessionsOpt, 0), 50);
+
+  if (apiKey && !process.env.ANTHROPIC_API_KEY) {
+    process.env.ANTHROPIC_API_KEY = apiKey;
+  }
+
+  if (!anySummaryProviderConfigured()) {
     // TL-098: a skip is still a run — record it in the ingest_status ledger
     // so wwdc_ingest_status shows the attempt instead of a stale success row.
     // items=0 keeps success=false, so last_success_at is preserved (COALESCE).
     console.warn(
-      "[session-summaries] ANTHROPIC_API_KEY not set — skipping summary extraction.",
+      "[session-summaries] no Workers AI, OpenRouter, or Anthropic credentials set — skipping summary extraction.",
     );
-    recordIngest(db, "session-summaries", 0, 0, "skipped: ANTHROPIC_API_KEY not set");
+    recordIngest(db, "session-summaries", 0, 0, "skipped: no LLM credentials set");
     return { processed: 0, skipped: 0, errors: 0 };
   }
 
@@ -94,20 +105,20 @@ export async function extractSessionSummaries(
 
     for (const session of rows) {
       try {
-        const payload = await callAnthropicApi(session, model, apiKey);
-        if (!payload) {
+        const routed = await callSummaryModel(session, model);
+        if (!routed) {
           skipped++;
           continue;
         }
 
         insert.run({
           session_id: session.id,
-          summary: payload.summary,
-          key_apis: JSON.stringify(payload.key_apis ?? []),
-          key_topics: JSON.stringify(payload.key_topics ?? []),
-          code_patterns: JSON.stringify(payload.code_patterns ?? []),
-          difficulty: payload.difficulty ?? "intermediate",
-          model_used: model,
+          summary: routed.payload.summary,
+          key_apis: JSON.stringify(routed.payload.key_apis ?? []),
+          key_topics: JSON.stringify(routed.payload.key_topics ?? []),
+          code_patterns: JSON.stringify(routed.payload.code_patterns ?? []),
+          difficulty: routed.payload.difficulty ?? "intermediate",
+          model_used: routed.model,
         });
         processed++;
         console.log(`  [session-summaries] summarized: ${session.id} (${session.year} — ${session.title})`);
@@ -128,24 +139,12 @@ export async function extractSessionSummaries(
   return { processed, skipped, errors };
 }
 
-async function callAnthropicApi(
-  session: SessionRow,
-  model: string,
-  apiKey: string,
-): Promise<SummaryPayload | null> {
+export function buildSummaryPrompt(session: SessionRow): string {
   const topicsStr = session.topics
     ? (() => { try { return (JSON.parse(session.topics!) as string[]).join(", "); } catch { return session.topics!; } })()
     : "Unknown";
 
-  const response = await axios.post(
-    "https://api.anthropic.com/v1/messages",
-    {
-      model,
-      max_tokens: 500,
-      messages: [
-        {
-          role: "user",
-          content: `Analyze this WWDC ${session.year} session titled "${session.title}".
+  return `Analyze this WWDC ${session.year} session titled "${session.title}".
 
 Topics: ${topicsStr}
 Description: ${session.description ?? ""}
@@ -160,26 +159,19 @@ Return JSON only (no markdown):
   "key_topics": ["topic1", "topic2"],
   "code_patterns": ["pattern description 1"],
   "difficulty": "beginner|intermediate|advanced"
-}`,
-        },
-      ],
-    },
-    {
-      headers: {
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "content-type": "application/json",
-      },
-      timeout: 30_000,
-    },
-  );
+}`;
+}
 
-  const text: string = response.data?.content?.[0]?.text ?? "";
-  if (!text) return null;
-
-  // Strip markdown fences if present
-  const cleaned = text.replace(/^```json\s*/i, "").replace(/```\s*$/, "").trim();
-  return JSON.parse(cleaned) as SummaryPayload;
+async function callSummaryModel(
+  session: SessionRow,
+  anthropicModel: string,
+): Promise<{ payload: SummaryPayload; model: string } | null> {
+  const routed = await completeSummaryJson(buildSummaryPrompt(session), {
+    anthropicModel,
+  });
+  const parsed = parseJsonObject(routed.text) as unknown as SummaryPayload;
+  if (!parsed?.summary) return null;
+  return { payload: parsed, model: routed.model };
 }
 
 function sleep(ms: number): Promise<void> {

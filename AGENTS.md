@@ -68,7 +68,7 @@ See `docs/AGENT_GUIDE.md` for task routing and examples.
 - Core search works without a paid API.
 - Semantic reranking is local through Transformers/ONNX and may download its model on first use.
 - `apple_doc_lookup` is intentionally live/networked.
-- Optional `session-summaries` can use Anthropic only when explicitly configured.
+- Optional `session-summaries` tries Workers AI first, then OpenRouter `:free` models, then Anthropic when those credentials are explicitly configured.
 
 Do not silently change any of those public contracts.
 

@@ -72,7 +72,7 @@ No Apple Developer account credentials are required or stored.
 
 Semantic reranking runs locally through `@huggingface/transformers` using `nomic-ai/nomic-embed-text-v1.5`. Model files may be downloaded from Hugging Face on first use and are cached locally; set `WWDC_SKIP_EMBEDDINGS=1` to disable that path.
 
-`session-summaries` is an optional, explicit external-API lane. When `ANTHROPIC_API_KEY` is configured, it sends bounded WWDC session titles, topics, descriptions, and transcript excerpts to Anthropic for generated summaries. Do not enable that source if those inputs must remain local.
+`session-summaries` is an optional, explicit external-API lane. When Workers AI, OpenRouter, or Anthropic credentials are configured, it sends bounded WWDC session titles, topics, descriptions, and transcript excerpts to those providers for generated summaries. Session data is public. Do not enable that source if those inputs must remain local.
 
 ## Deployment checklist
 

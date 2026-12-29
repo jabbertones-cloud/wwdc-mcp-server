@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Route optional `session-summaries` through Cloudflare Workers AI first, then OpenRouter `:free` models, then Anthropic. JSON output is fence-stripped, retried once, and capped at 50 sessions per run.
+
 ## v0.2.3 — 2026-11-04
 
 - Reject misleading `swift_app_audit` code-review readiness when relevant Apple API/documentation evidence does not substantiate the reported failure. The 1,426-session, eight-task paired evaluation reduced unsupported high-readiness verdicts from 2 to 0.
